@@ -1,6 +1,8 @@
 package model;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Checks the safety of routes by identifying potential hazards,
@@ -12,6 +14,7 @@ import java.util.List;
  * @version 14 November 2026
  */
 public class SafetyChecker {
+
     /** The environment simulator used to access current weather and traffic conditions. */
     private final EnvironmentSimulator myEnvironmentSimulator;
 
@@ -127,6 +130,39 @@ public class SafetyChecker {
         return turns;
     }
 
+
+    /**
+     * Returns every condition the user has set on the map: blocked
+     * intersections, blocked roads, and roads with a traffic delay.
+     * Traffic delays are rounded to whole minutes.
+     *
+     * @return the current route conditions, or an empty list if none are set
+     */
+    public List<RouteCondition> getRouteConditions() {
+        final List<RouteCondition> conditions = new ArrayList<>();
+        for (final Intersection intersection : myMapGraph.getIntersections()) {
+            if (intersection.isBlocked()) {
+                conditions.add(new RouteCondition(intersection.getId(), 0,
+                        RouteCondition.ConditionType.BLOCKED_INTERSECTION));
+            }
+        }
+        for (final Road road : myMapGraph.getRoads()) {
+            final String roadId = String.valueOf(road.getId());
+            if (road.isBlocked()) {
+                conditions.add(new RouteCondition(roadId, 0,
+                        RouteCondition.ConditionType.BLOCKED_ROAD));
+            }
+            if (road.hasDelay()) {
+                final long minutes = Math.round(road.getTrafficDelay());
+                if (minutes > 0) {
+                    conditions.add(new RouteCondition(roadId, minutes,
+                            RouteCondition.ConditionType.TRAFFIC_DELAY));
+                }
+            }
+        }
+        return conditions;
+    }
+
     /**
      * Finds all safety hazards present along the given route.
      *
@@ -170,6 +206,21 @@ public class SafetyChecker {
             }
         }
         return hazards;
+    }
+
+    public EnumMap<Hazard.HazardType, Integer> hazardCounts(final Route theRoute) {
+        final List<Road> theRoads = theRoute.getPath();
+        Objects.requireNonNull(theRoads, "theRoads must not be null");
+        List<Hazard> hazards = findHazards(theRoads);
+        EnumMap<Hazard.HazardType, Integer> hazardCounts = new EnumMap<>(Hazard.HazardType.class);
+        for (Hazard hazard : hazards) {
+            final Hazard.HazardType theType = hazard.getType();
+            if (theType == Hazard.HazardType.RAIN_AND_TRAFFIC || theType == Hazard.HazardType.HEAVY_TRAFFIC
+            || theType == Hazard.HazardType.SHARP_TURN) {
+                hazardCounts.merge(theType, 1, Integer::sum);
+            }
+        }
+        return hazardCounts;
     }
 
     /**

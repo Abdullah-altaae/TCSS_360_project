@@ -49,10 +49,6 @@ public class Hazard {
         myType = Objects.requireNonNull(theType, "hazard type must not be null");
     }
 
-    public Hazard withIds(final int theId, final int theSimId) {
-        return new Hazard(theId, theSimId, myType);
-    }
-
     public int getId() {
         return myId;
     }

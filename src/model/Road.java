@@ -10,12 +10,16 @@ import java.util.List;
  * simulator can block a road or add traffic delay, and the route planner uses
  * getTravelTime() to compare routes.</p>
  *
- * <p>Distances are measured in miles, speeds in miles per hour, and times in hours.</p>
+ * <p>Distances are measured in miles, speeds in miles per hour, and travel times in
+ * hours. The traffic delay is stored in minutes.</p>
  *
  * @author Abdullah Altaae
  * @version 31 October 2026
  */
 public final class Road {
+
+    /** Number of minutes in one hour. */
+    private static final double MINUTES_PER_HOUR = 60.0;
 
     /** The unique identifier by which this road is referenced. */
     private final int myId;
@@ -32,7 +36,7 @@ public final class Road {
     /** The speed limit of this road, in miles per hour. */
     private final double mySpeedLimit;
 
-    /** The extra travel time caused by traffic, in hours. */
+    /** The extra travel time caused by traffic, in minutes. */
     private double myTrafficDelay;
 
     /** Whether this road is currently blocked. */
@@ -65,7 +69,7 @@ public final class Road {
      * @param theEnd          the identifier of the intersection where this road ends
      * @param theDistance     the length of this road, in miles
      * @param theSpeedLimit   the speed limit of this road, in miles per hour
-     * @param theTrafficDelay the extra travel time caused by traffic, in hours
+     * @param theTrafficDelay the extra travel time caused by traffic, in minutes
      * @throws IllegalArgumentException if theId is negative, theStart or theEnd is
      *                                  null, theDistance or theSpeedLimit is not a
      *                                  positive number, or theTrafficDelay is negative
@@ -151,7 +155,7 @@ public final class Road {
     /**
      * Returns the extra travel time currently caused by traffic on this road.
      *
-     * @return the traffic delay, in hours
+     * @return the traffic delay, in minutes
      */
 
     public double getTrafficDelay() {
@@ -162,7 +166,7 @@ public final class Road {
      * Sets the extra travel time caused by traffic on this road. The environment
      * simulator invokes this method when traffic conditions change.
      *
-     * @param theTrafficDelay the traffic delay, in hours (15 minutes is 0.25)
+     * @param theTrafficDelay the traffic delay, in minutes
      * @throws IllegalArgumentException if theTrafficDelay is negative or not a number
      */
 
@@ -196,14 +200,23 @@ public final class Road {
     }
 
     /**
+     * Returns whether this road has a traffic delay.
+     *
+     * @return {@code true} if this road is delayed, {@code false} if no delay.
+     */
+    public boolean hasDelay() {
+        return myTrafficDelay != 0.0;
+    }
+
+    /**
      * Returns the time needed to travel this road at the speed limit, including the
-     * traffic delay: distance / speed limit + traffic delay.
+     * traffic delay: distance / speed limit + traffic delay converted to hours.
      *
      * @return the travel time, in hours
      */
 
     public double getTravelTime() {
-        return myDistance / mySpeedLimit + myTrafficDelay;
+        return myDistance / mySpeedLimit + myTrafficDelay / MINUTES_PER_HOUR;
     }
 
     /**
@@ -220,7 +233,7 @@ public final class Road {
             throw new IllegalArgumentException(
                     "speed must be a positive number, was " + theSpeed);
         }
-        return myDistance / theSpeed + myTrafficDelay;
+        return myDistance / theSpeed + myTrafficDelay / MINUTES_PER_HOUR;
     }
 
 

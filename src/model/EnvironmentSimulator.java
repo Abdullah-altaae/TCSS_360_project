@@ -107,7 +107,7 @@ public class EnvironmentSimulator {
      * Updates the traffic delay for the specified road.
      *
      * @param theRoad the road whose traffic delay is being changed
-     * @param theDelay the new traffic delay in hours
+     * @param theDelay the new traffic delay in minutes
      */
     public void changeTraffic(Road theRoad, double theDelay) {
         Objects.requireNonNull(theRoad, "Road cannot be null.");

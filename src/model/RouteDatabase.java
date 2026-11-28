@@ -6,21 +6,23 @@
 package model;
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.StringJoiner;
 
 /**
  * Saves, loads, and deletes generated routes, the simulation runs done on
- * each route, and the hazards found during each run.
+ * each route, and the RouteConditions found during each run.
  *
- * <p>Each simulation run belongs to one route, and each hazard belongs to
+ * <p>Each simulation run belongs to one route, and each RouteConditions belongs to
  * one simulation run.</p>
  *
  * <p>The columns of each table match the data stored in the {@link Route},
- * {@link SimulationRun}, and {@link Hazard} classes. A route's roads are
- * stored as its path string, and weather conditions and hazard types are
+ * {@link SimulationRun}, and {@link RouteCondition} classes. A route's roads are
+ * stored as its path string, and weather conditions and RouteCondition types are
  * stored by their enum names.</p>
  *
  * @author Felix Kiama
@@ -41,7 +43,7 @@ public class RouteDatabase {
     }
 
     /**
-     * Creates the routes, simulation_runs, and hazards tables if they do not
+     * Creates the routes, simulation_runs, and RouteConditions tables if they do not
      * already exist. Tables that already exist are not changed, so a database
      * file made with an older version of these tables must be deleted first.
      *
@@ -69,16 +71,18 @@ public class RouteDatabase {
                 safety_rating INTEGER NOT NULL,
                 normal_time REAL NOT NULL,
                 simulated_time REAL NOT NULL,
+                hazard_types TEXT NOT NULL,
                 FOREIGN KEY (route_id) REFERENCES routes(route_id) ON DELETE CASCADE);
             """);
 
             stmt.execute(
             """
-            CREATE TABLE if not exists hazards (
-                hazard_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            CREATE TABLE if not exists route_conditions (
+                condition_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 sim_id INTEGER NOT NULL,
-                hazard_type TEXT NOT NULL,
-                penalty INTEGER NOT NULL,
+                location_id TEXT NOT NULL,
+                condition_type TEXT NOT NULL,
+                penalty REAL NOT NULL,
                 FOREIGN KEY (sim_id) REFERENCES simulation_runs(sim_id) ON DELETE CASCADE);
             """);
         }
@@ -114,72 +118,48 @@ public class RouteDatabase {
     }
 
     /**
-     * Saves a new simulation run for a route.
+     * Saves a new simulation run for a route together with its RouteConditions,
+     * in one transaction. If either insert fails, nothing is saved.
      *
-     * @param theRouteId the ID of the route that was simulated
-     * @param theAverageTraffic the average traffic intensity of the route's
-     *                          roads during the run, from 0.0 to 1.0
-     * @param theWeather the weather during the run
-     * @param theSafetyRating the safety rating of the route during the run,
-     *                        from 0 to 100
-     * @param theNormalTime the travel time with normal conditions
-     * @param theSimulatedTime the travel time with simulated conditions
-     * @return the ID of the saved simulation run
-     * @throws NullPointerException if theWeather is null
-     * @throws SQLException if the simulation run cannot be saved
+     * @param theRun the unsaved simulation run to save
+     * @param theRoute the saved route the run belongs to
+     * @return a copy of theRun with its new ID, theRoute, and its RouteConditions
+     *         with their new IDs
+     * @throws NullPointerException if theRun or theRoute is null
+     * @throws SQLException if the run or its RouteConditions cannot be saved
      */
-    public int saveSimulationRun(final int theRouteId, final double theAverageTraffic,
-                                  final EnvironmentSimulator.WeatherCondition theWeather,
-                                  final int theSafetyRating, final double theNormalTime,
-                                  final double theSimulatedTime) throws SQLException {
-        Objects.requireNonNull(theWeather, "weather must not be null");
-        final String sql = "INSERT INTO simulation_runs (route_id, average_traffic, weather, safety_rating, normal_time, simulated_time) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection conn = getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            pstmt.setInt(1, theRouteId);
-            pstmt.setDouble(2, theAverageTraffic);
-            pstmt.setString(3, theWeather.name());
-            pstmt.setInt(4, theSafetyRating);
-            pstmt.setDouble(5, theNormalTime);
-            pstmt.setDouble(6, theSimulatedTime);
-            pstmt.executeUpdate();
-            try (final ResultSet rs = pstmt.getGeneratedKeys()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
+    public SimulationRun saveSimulationRun(final SimulationRun theRun, final Route theRoute)
+            throws SQLException {
+        Objects.requireNonNull(theRun, "simulation run must not be null");
+        Objects.requireNonNull(theRoute, "route must not be null");
+        final String sql = "INSERT INTO simulation_runs (route_id, average_traffic, weather, safety_rating, normal_time, simulated_time, hazard_types) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                pstmt.setInt(1, theRoute.getId());
+                pstmt.setDouble(2, theRun.getAverageTraffic());
+                pstmt.setString(3, theRun.getWeather().name());
+                pstmt.setInt(4, theRun.getSafetyRating());
+                pstmt.setDouble(5, theRun.getNormalTime());
+                pstmt.setDouble(6, theRun.getSimulatedTime());
+                pstmt.setString(7, hazardTypesToText(theRun.getHazards()));
+                pstmt.executeUpdate();
+                final int simId;
+                try (final ResultSet rs = pstmt.getGeneratedKeys()) {
+                    if (!rs.next()) {
+                        throw new SQLException("Insert of new simulated run succeeded but no generated id was returned");
+                    }
+                    simId = rs.getInt(1);
                 }
+                final List<RouteCondition> conditions =
+                        replaceRouteConditions(conn, simId, theRun.getRouteConditions());
+                conn.commit();
+                return theRun.withSavedData(simId, theRoute, theRun.getHazards(), conditions);
+            } catch (final SQLException | RuntimeException ex) {
+                conn.rollback();
+                throw ex;
             }
         }
-        throw new SQLException("Insert of new simulated run succeeded but no generated id was returned");
-    }
-
-    /**
-     * Saves a new hazard found during a simulation run.
-     *
-     * @param theSimId the ID of the simulation run the hazard belongs to
-     * @param theType the type of hazard
-     * @param thePenalty the number of points the hazard takes off the route's
-     *                   safety rating
-     * @return the ID of the saved hazard
-     * @throws NullPointerException if theType is null
-     * @throws SQLException if the hazard cannot be saved
-     */
-    public int saveHazard(final int theSimId, final Hazard.HazardType theType,
-                          final int thePenalty) throws SQLException {
-        Objects.requireNonNull(theType, "hazard type must not be null");
-        final String sql = "INSERT INTO hazards (sim_id, hazard_type, penalty) VALUES (?, ?, ?)";
-        try (Connection conn = getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            pstmt.setInt(1, theSimId);
-            pstmt.setString(2, theType.name());
-            pstmt.setInt(3, thePenalty);
-            pstmt.executeUpdate();
-            try (final ResultSet rs = pstmt.getGeneratedKeys()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-            }
-        }
-        throw new SQLException("Insert of new hazard succeeded but no generated id was returned");
     }
 
     /**
@@ -210,8 +190,10 @@ public class RouteDatabase {
     }
 
     /**
-     * Loads a saved simulation run by its ID, together with its route and
-     * all of its hazards.
+     * Loads a saved simulation run by its ID, together with its route, its
+     * hazard types and all of its RouteCondition. Hazard counts are not saved,
+     * so each saved hazard type is loaded with a count of 1, meaning only that
+     * the type was present, until the run is recounted.
      *
      * @param theSimId the ID of the simulation run to load
      * @param theMap the map that holds the run's route's roads
@@ -232,7 +214,8 @@ public class RouteDatabase {
                     return new SimulationRun(theSimId, route,
                             rs.getDouble("average_traffic"),
                             EnvironmentSimulator.WeatherCondition.valueOf(rs.getString("weather")),
-                            loadHazardsForSimulationRun(theSimId),
+                            parseHazardTypes(rs.getString("hazard_types")),
+                            loadRouteConditionssForSimulationRun(theSimId),
                             rs.getInt("safety_rating"),
                             rs.getDouble("normal_time"),
                             rs.getDouble("simulated_time"));
@@ -242,36 +225,22 @@ public class RouteDatabase {
         throw new SQLException("No saved simulation run has ID " + theSimId);
     }
 
-    public Hazard loadHazard(final int theHazardId) throws SQLException {
-        final String sql = "SELECT * FROM hazards WHERE hazard_id = ?";
-        try (Connection conn = getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setInt(1, theHazardId);
-            try (ResultSet rs = pstmt.executeQuery()) {
-                if (rs.next()) {
-                    return new Hazard(theHazardId, rs.getInt("sim_id"),
-                            Hazard.HazardType.valueOf(rs.getString("hazard_type")));
-                }
-            }
-        }
-        throw new SQLException("No saved hazard has ID " + theHazardId);
-    }
-
-    public List<Hazard> loadHazardsForSimulationRun(final int theSimId) throws SQLException {
-        final String sql = "SELECT * FROM hazards WHERE sim_id = ? ORDER BY hazard_id";
-        final List<Hazard> hazards = new ArrayList<>();
+    public List<RouteCondition> loadRouteConditionssForSimulationRun(final int theSimId) throws SQLException {
+        final String sql = "SELECT * FROM route_conditions WHERE sim_id = ? ORDER BY condition_id";
+        final List<RouteCondition> conditions = new ArrayList<>();
         try (Connection conn = getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql)) {
             pstmt.setInt(1, theSimId);
             try (ResultSet rs = pstmt.executeQuery()) {
                 while (rs.next()) {
-                    hazards.add(new Hazard(rs.getInt("hazard_id"), theSimId,
-                            Hazard.HazardType.valueOf(rs.getString("hazard_type"))));
+                    conditions.add(new RouteCondition(rs.getInt("condition_id"), theSimId,  rs.getString("location_id"),
+                            rs.getDouble("penalty"),RouteCondition.ConditionType.valueOf(rs.getString("condition_type"))));
                 }
             }
         }
-        return hazards;
+        return conditions;
     }
+
 
     public void updateRoute(final int theRouteId, final String theStartNode,
                             final String theEndNode, final String thePath,
@@ -288,84 +257,85 @@ public class RouteDatabase {
         }
     }
 
-    public void updateSimulationRun(final int theSimId, final int theRouteId,
-                                    final double theAverageTraffic,
-                                    final EnvironmentSimulator.WeatherCondition theWeather,
-                                    final int theSafetyRating, final double theNormalTime,
-                                    final double theSimulatedTime) throws SQLException {
-        Objects.requireNonNull(theWeather, "weather must not be null");
-        final String sql = "UPDATE simulation_runs SET route_id = ?, average_traffic = ?, weather = ?, safety_rating = ?, normal_time = ?, simulated_time = ? WHERE sim_id = ?";
-        try (Connection conn = getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setInt(1, theRouteId);
-            pstmt.setDouble(2, theAverageTraffic);
-            pstmt.setString(3, theWeather.name());
-            pstmt.setInt(4, theSafetyRating);
-            pstmt.setDouble(5, theNormalTime);
-            pstmt.setDouble(6, theSimulatedTime);
-            pstmt.setInt(7, theSimId);
-            requireOneRowChanged(pstmt.executeUpdate(), "simulation run", theSimId);
-        }
-    }
-
-    public void updateHazard(final int theHazardId, final int theSimId,
-                             final Hazard.HazardType theType, final int thePenalty)
+    /**
+     * Updates a saved simulation run and replaces all of its RouteConditions with
+     * the run's current ones, in one transaction. If either step fails, the run
+     * and its old RouteConditions are left as they were.
+     *
+     * @param theRun the saved simulation run with its new data
+     * @param theRoute the saved route the run belongs to
+     * @return a copy of theRun with theRoute and its RouteConditions with their
+     *         new IDs
+     * @throws NullPointerException if theRun or theRoute is null
+     * @throws SQLException if no simulation run has theRun's ID, or the run or its
+     *                      RouteConditions cannot be written
+     */
+    public SimulationRun updateSimulationRun(final SimulationRun theRun, final Route theRoute)
             throws SQLException {
-        Objects.requireNonNull(theType, "hazard type must not be null");
-        final String sql = "UPDATE hazards SET sim_id = ?, hazard_type = ?, penalty = ? WHERE hazard_id = ?";
-        try (Connection conn = getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setInt(1, theSimId);
-            pstmt.setString(2, theType.name());
-            pstmt.setInt(3, thePenalty);
-            pstmt.setInt(4, theHazardId);
-            requireOneRowChanged(pstmt.executeUpdate(), "hazard", theHazardId);
+        Objects.requireNonNull(theRun, "simulation run must not be null");
+        Objects.requireNonNull(theRoute, "route must not be null");
+        final String sql = "UPDATE simulation_runs SET route_id = ?, average_traffic = ?, weather = ?, safety_rating = ?, normal_time = ?, simulated_time = ?, hazard_types = ? WHERE sim_id = ?";
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
+                pstmt.setInt(1, theRoute.getId());
+                pstmt.setDouble(2, theRun.getAverageTraffic());
+                pstmt.setString(3, theRun.getWeather().name());
+                pstmt.setInt(4, theRun.getSafetyRating());
+                pstmt.setDouble(5, theRun.getNormalTime());
+                pstmt.setDouble(6, theRun.getSimulatedTime());
+                pstmt.setString(7, hazardTypesToText(theRun.getHazards()));
+                pstmt.setInt(8, theRun.getId());
+                requireOneRowChanged(pstmt.executeUpdate(), "simulation run", theRun.getId());
+                final List<RouteCondition> conditions =
+                        replaceRouteConditions(conn, theRun.getId(), theRun.getRouteConditions());
+                conn.commit();
+                return theRun.withSavedData(theRun.getId(), theRoute, theRun.getHazards(), conditions);
+            } catch (final SQLException | RuntimeException ex) {
+                conn.rollback();
+                throw ex;
+            }
         }
     }
 
     /**
-     * Replaces all of a simulation run's hazards with the given ones. The old
-     * hazards are deleted and the new ones inserted in a single transaction,
-     * so if anything fails the run keeps its old hazards.
+     * Replaces all of a simulation run's RouteConditions with the given ones, using
+     * the caller's connection so it is part of the caller's transaction.
      *
-     * @param theSimId the ID of the simulation run the hazards belong to
-     * @param theHazards the hazards the run should have from now on
-     * @return the given hazards, in the same order, with their new database
+     * @param theConn the open connection to write with
+     * @param theSimId the ID of the simulation run the RouteConditions belong to
+     * @param theConditions the RouteConditions the run should have from now on
+     * @return the given RouteConditions, in the same order, with their new database
      *         IDs and the simulation run's ID filled in
-     * @throws NullPointerException if theHazards is null
-     * @throws SQLException if the hazards cannot be replaced, for example
+     * @throws NullPointerException if theConditions is null
+     * @throws SQLException if the RouteConditions cannot be replaced, for example
      *                      because no simulation run has that ID
      */
-    public List<Hazard> replaceHazards(final int theSimId, final List<Hazard> theHazards)
+    private List<RouteCondition> replaceRouteConditions(final Connection theConn, final int theSimId,
+                                                        final List<RouteCondition> theConditions)
             throws SQLException {
-        Objects.requireNonNull(theHazards, "hazards must not be null");
-        final String deleteSql = "DELETE FROM hazards WHERE sim_id = ?";
-        final String insertSql = "INSERT INTO hazards (sim_id, hazard_type, penalty) VALUES (?, ?, ?)";
-        final List<Hazard> saved = new ArrayList<>();
-        try (Connection conn = getConnection()) {
-            conn.setAutoCommit(false);
-            try (PreparedStatement delete = conn.prepareStatement(deleteSql);
-                 PreparedStatement insert = conn.prepareStatement(insertSql,
-                         Statement.RETURN_GENERATED_KEYS)) {
-                delete.setInt(1, theSimId);
-                delete.executeUpdate();
-                for (final Hazard hazard : theHazards) {
-                    insert.setInt(1, theSimId);
-                    insert.setString(2, hazard.getType().name());
-                    insert.setInt(3, hazard.getPenalty());
-                    insert.executeUpdate();
-                    try (ResultSet rs = insert.getGeneratedKeys()) {
-                        if (!rs.next()) {
-                            throw new SQLException(
-                                    "Insert of hazard succeeded but no generated id was returned");
-                        }
-                        saved.add(hazard.withIds(rs.getInt(1), theSimId));
+        Objects.requireNonNull(theConditions, "Route Conditions must not be null");
+        final String deleteSql = "DELETE FROM route_conditions WHERE sim_id = ?";
+        final String insertSql = "INSERT INTO route_conditions (sim_id, location_id, condition_type, penalty) VALUES (?, ?, ?, ?)";
+        final List<RouteCondition> saved = new ArrayList<>();
+        try (PreparedStatement delete = theConn.prepareStatement(deleteSql);
+             PreparedStatement insert = theConn.prepareStatement(insertSql,
+                     Statement.RETURN_GENERATED_KEYS)) {
+            delete.setInt(1, theSimId);
+            delete.executeUpdate();
+            for (final RouteCondition condition : theConditions) {
+                insert.setInt(1, theSimId);
+                insert.setString(2, condition.getLocationId());
+                insert.setString(3, condition.getType().name());
+                insert.setDouble(4, condition.getDelay());
+                insert.executeUpdate();
+                try (ResultSet rs = insert.getGeneratedKeys()) {
+                    if (!rs.next()) {
+                        throw new SQLException(
+                                "Insert of RouteCondition succeeded but no generated id was returned");
                     }
+                    saved.add(condition.withIds(rs.getInt(1), theSimId));
                 }
-                conn.commit();
-            } catch (final SQLException ex) {
-                conn.rollback();
-                throw ex;
             }
         }
         return saved;
@@ -402,20 +372,19 @@ public class RouteDatabase {
     }
 
     /**
-     * Deletes a hazard by its ID.
+     * Deletes a RouteCondition by its ID.
      *
-     * @param theHazardId the ID of the hazard to delete
-     * @throws SQLException if the hazard cannot be deleted
+     * @param theConditionId the ID of the RouteCondition to delete
+     * @throws SQLException if the RouteCondition cannot be deleted
      */
-    public void deleteHazard(final int theHazardId) throws SQLException {
-        final String sql = "DELETE FROM hazards WHERE hazard_id = ?";
+    public void deleteRouteCondition(final int theConditionId) throws SQLException {
+        final String sql = "DELETE FROM route_conditions WHERE condition_id = ?";
         try (Connection conn = getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setInt(1, theHazardId);
+            pstmt.setInt(1, theConditionId);
             pstmt.execute ();
         }
     }
-
 
 
     /**
@@ -446,6 +415,47 @@ public class RouteDatabase {
             path.add(road);
         }
         return path;
+    }
+
+    /**
+     * Turns a run's hazard counts into the text stored in the hazard_types column:
+     * the hazard type names in enum order, separated by commas.
+     *
+     * @param theHazards the run's hazard counts
+     * @return the hazard type names, such as "SHARP_TURN,HEAVY_TRAFFIC", or an
+     *         empty string if there are none
+     */
+    private static String hazardTypesToText(final EnumMap<Hazard.HazardType, Integer> theHazards) {
+        final StringJoiner joiner = new StringJoiner(",");
+        for (final Hazard.HazardType type : theHazards.keySet()) {
+            joiner.add(type.name());
+        }
+        return joiner.toString();
+    }
+
+    /**
+     * Turns the text stored in the hazard_types column back into hazard counts.
+     * Each saved type gets a count of 1, meaning only that it was present.
+     *
+     * @param theText the stored hazard type names, separated by commas
+     * @return the hazard types with a count of 1 each, which is empty for an
+     *         empty string
+     * @throws SQLException if the text names an unknown hazard type
+     */
+    private static EnumMap<Hazard.HazardType, Integer> parseHazardTypes(final String theText)
+            throws SQLException {
+        final EnumMap<Hazard.HazardType, Integer> hazards = new EnumMap<>(Hazard.HazardType.class);
+        if (theText.isEmpty()) {
+            return hazards;
+        }
+        for (final String part : theText.split(",")) {
+            try {
+                hazards.put(Hazard.HazardType.valueOf(part.trim()), 1);
+            } catch (final IllegalArgumentException ex) {
+                throw new SQLException("Saved simulation run has unknown hazard type " + part, ex);
+            }
+        }
+        return hazards;
     }
 
     private void requireOneRowChanged(final int theRowCount, final String theName,

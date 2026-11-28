@@ -330,11 +330,11 @@ class PlannerControllerTest {
 
     // ---------- traffic ----------
 
-    /** A traffic delay in minutes is stored on the road in hours. */
+    /** A traffic delay in minutes is stored on the road in minutes. */
     @Test
     void testSetTrafficDelay() {
         myController.setTrafficDelay(0, 30);
-        assertEquals(0.5, myController.findRoad(0).getTrafficDelay(), 1e-9);
+        assertEquals(30.0, myController.findRoad(0).getTrafficDelay(), 1e-9);
     }
 
     /** A negative traffic delay is an error. */
@@ -586,6 +586,22 @@ class PlannerControllerTest {
         }
     }
 
+    /**
+     * Runs a query that returns one piece of text, directly with JDBC.
+     *
+     * @param theSql the query
+     * @return the text in the first column of the first row
+     * @throws SQLException if the query fails
+     */
+    private String queryText(final String theSql) throws SQLException {
+        try (Connection conn = DriverManager.getConnection(myDatabaseUrl);
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(theSql)) {
+            assertTrue(rs.next());
+            return rs.getString(1);
+        }
+    }
+
     /** Without a database, saving is not available. */
     @Test
     void testNoDatabase() {
@@ -637,23 +653,110 @@ class PlannerControllerTest {
                 > queryNumber("SELECT normal_time" + where));
     }
 
-    /** Saving stores the hazards found on the route. */
+    /**
+     * Saving in snow stores the weather on the run. SNOW is not saved as a
+     * hazard type, because the weather column already covers it.
+     */
     @Test
     void testSaveStoresHazards() throws IOException, SQLException {
         final PlannerController controller = databaseController();
         final List<Road> route = controller.computeRoute("A", "C").getPath();
         controller.setWeather(WeatherCondition.SNOWY);
-        controller.saveRoute(route);
-        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM hazards "
-                + "WHERE hazard_type = '" + Hazard.HazardType.SNOW.name() + "'"), 1e-9);
+        final int id = controller.saveRoute(route);
+        final String where = " FROM simulation_runs WHERE route_id = " + id;
+        assertEquals("SNOWY", queryText("SELECT weather" + where));
+        assertEquals("", queryText("SELECT hazard_types" + where));
     }
 
-    /** A route with no hazards saves no hazards. */
+    /** A route with no hazards saves an empty hazard_types and no route conditions. */
     @Test
     void testSaveSafeRouteHasNoHazards() throws IOException, SQLException {
         final PlannerController controller = databaseController();
         controller.saveRoute(controller.computeRoute("A", "C").getPath());
-        assertEquals(0.0, queryNumber("SELECT COUNT(*) FROM hazards"), 1e-9);
+        assertEquals("", queryText("SELECT hazard_types FROM simulation_runs"));
+        assertEquals(0.0, queryNumber("SELECT COUNT(*) FROM route_conditions"), 1e-9);
+        final SimulationRun loaded = new RouteDatabase(myDatabaseUrl)
+                .loadSimulationRun(controller.getLastSimulationRun().getId(), myMap);
+        assertTrue(loaded.getHazards().isEmpty());
+        assertTrue(loaded.getRouteConditions().isEmpty());
+    }
+
+    /**
+     * The hazard types are saved by name in enum order, and load back with a
+     * count of 1 each.
+     */
+    @Test
+    void testSaveAndLoadHazardTypes() throws IOException, SQLException {
+        myMap.addIntersection(new Intersection("D", 100, 100, false));
+        myMap.addRoad(new Road(4, "B", "D", 1.0, 30));
+        final PlannerController controller = databaseController();
+        final List<Road> route = controller.computeRoute("A", "D").getPath();
+        controller.setTrafficDelay(4, 20);
+        controller.saveRoute(route);
+
+        assertEquals("SHARP_TURN,HEAVY_TRAFFIC",
+                queryText("SELECT hazard_types FROM simulation_runs"));
+        final SimulationRun loaded = new RouteDatabase(myDatabaseUrl)
+                .loadSimulationRun(controller.getLastSimulationRun().getId(), myMap);
+        assertEquals(List.of(Hazard.HazardType.SHARP_TURN, Hazard.HazardType.HEAVY_TRAFFIC),
+                new ArrayList<>(loaded.getHazards().keySet()));
+        assertEquals(1, loaded.getHazardTypeCount(Hazard.HazardType.SHARP_TURN));
+        assertEquals(1, loaded.getHazardTypeCount(Hazard.HazardType.HEAVY_TRAFFIC));
+        assertEquals(0, loaded.getHazardTypeCount(Hazard.HazardType.RAIN_AND_TRAFFIC));
+    }
+
+    /**
+     * A blocked intersection, a blocked road and a 15 minute delay are saved with
+     * the run and load back with the same types, locations, minutes and order.
+     */
+    @Test
+    void testSaveAndLoadRouteConditions() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final List<Road> route = controller.computeRoute("A", "C").getPath();
+        controller.setIntersectionBlocked("H", true);
+        controller.setRoadBlocked(3, true);
+        controller.setTrafficDelay(0, 15);
+        controller.saveRoute(route);
+
+        final SimulationRun loaded = new RouteDatabase(myDatabaseUrl)
+                .loadSimulationRun(controller.getLastSimulationRun().getId(), myMap);
+        final List<RouteCondition> conditions = loaded.getRouteConditions();
+        assertEquals(3, conditions.size());
+
+        assertEquals(RouteCondition.ConditionType.BLOCKED_INTERSECTION, conditions.get(0).getType());
+        assertEquals("H", conditions.get(0).getLocationId());
+        assertEquals(0.0, conditions.get(0).getDelay(), 1e-9);
+
+        assertEquals(RouteCondition.ConditionType.TRAFFIC_DELAY, conditions.get(1).getType());
+        assertEquals("0", conditions.get(1).getLocationId());
+        assertEquals(15.0, conditions.get(1).getDelay(), 1e-9);
+
+        assertEquals(RouteCondition.ConditionType.BLOCKED_ROAD, conditions.get(2).getType());
+        assertEquals("3", conditions.get(2).getLocationId());
+        assertEquals(0.0, conditions.get(2).getDelay(), 1e-9);
+
+        final List<RouteCondition> saved = controller.getLastSimulationRun().getRouteConditions();
+        for (int i = 0; i < conditions.size(); i++) {
+            assertEquals(saved.get(i).getId(), conditions.get(i).getId());
+            assertEquals(loaded.getId(), conditions.get(i).getSimId());
+        }
+    }
+
+    /** Storing a saved run again without any changes writes nothing. */
+    @Test
+    void testStoreUnchangedRunHasNoChanges() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final List<Road> route = controller.computeRoute("A", "C").getPath();
+        controller.setTrafficDelay(0, 20);
+        controller.setTrafficDelay(2, 20);
+        controller.setRoadBlocked(3, true);
+        controller.saveRoute(route);
+        assertEquals(2, controller.getLastSimulationRun()
+                .getHazardTypeCount(Hazard.HazardType.HEAVY_TRAFFIC));
+
+        assertEquals(PlannerController.SaveResult.NO_CHANGES, controller.storeSimulationRun());
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+        assertEquals(3.0, queryNumber("SELECT COUNT(*) FROM route_conditions"), 1e-9);
     }
 
     /** An empty route cannot be saved. */

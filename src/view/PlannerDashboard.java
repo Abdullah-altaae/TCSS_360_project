@@ -281,7 +281,7 @@ public class PlannerDashboard extends JFrame {
                     road.getSpeedLimit(),
                     road.getTrafficDelay() > 0
                             ? String.format("  +%.0f min traffic",
-                            road.getTrafficDelay() * MINUTES_PER_HOUR)
+                            road.getTrafficDelay())
                             : "",
                     road.isBlocked() ? "  (BLOCKED)" : ""));
         }

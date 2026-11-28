@@ -38,8 +38,8 @@ class RoadTest {
 
     @Test
     void testConstructorWithDelay() {
-        Road road = new Road(1, "A", "B", 10.0, 20.0, 0.25);
-        assertEquals(0.25, road.getTrafficDelay(), DELTA);
+        Road road = new Road(1, "A", "B", 10.0, 20.0, 15.0);
+        assertEquals(15.0, road.getTrafficDelay(), DELTA);
         assertFalse(road.isBlocked());
     }
 
@@ -111,16 +111,16 @@ class RoadTest {
 
     @Test
     void testSetTrafficDelay() {
-        myRoad.setTrafficDelay(0.5);
-        assertEquals(0.5, myRoad.getTrafficDelay(), DELTA);
+        myRoad.setTrafficDelay(30.0);
+        assertEquals(30.0, myRoad.getTrafficDelay(), DELTA);
     }
 
     @Test
     void testSetTrafficDelayNegative() {
-        myRoad.setTrafficDelay(0.5);
+        myRoad.setTrafficDelay(30.0);
         assertThrows(IllegalArgumentException.class,
                 () -> myRoad.setTrafficDelay(-1.0));
-        assertEquals(0.5, myRoad.getTrafficDelay(), DELTA);
+        assertEquals(30.0, myRoad.getTrafficDelay(), DELTA);
     }
 
     @Test
@@ -144,7 +144,7 @@ class RoadTest {
 
     @Test
     void testTravelTimeWithDelay() {
-        myRoad.setTrafficDelay(0.25);
+        myRoad.setTrafficDelay(15.0);
         assertEquals(0.75, myRoad.getTravelTime(), DELTA);
     }
 
@@ -155,7 +155,7 @@ class RoadTest {
 
     @Test
     void testTravelTimeAtSpeedWithDelay() {
-        myRoad.setTrafficDelay(0.5);
+        myRoad.setTrafficDelay(30.0);
         assertEquals(1.5, myRoad.getTravelTime(30.0), DELTA);
     }
 

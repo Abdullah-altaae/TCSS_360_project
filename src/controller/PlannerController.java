@@ -3,7 +3,6 @@ package controller;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,9 +57,6 @@ public class PlannerController {
     /** Traffic intensity at which SafetyChecker reports rain with traffic. */
     private static final double RAIN_TRAFFIC = 0.5;
 
-    /** Number of minutes in one hour. */
-    private static final double MINUTES_PER_HOUR = 60.0;
-
     /** The Url used to create the RouteDatabase object. */
     private static final String myDBUrl = "jdbc:sqlite:CarPlanner_Database.db";
 
@@ -99,9 +95,6 @@ public class PlannerController {
 
     /** The last simulation run that was created or saved, or null. */
     private SimulationRun myLastSimulationRun;
-
-    /** The last hazard that was selected or saved, or null. */
-    private Hazard myLastHazard;
 
     /**
      * Creates a controller for the given map, route planner and simulator
@@ -307,13 +300,8 @@ public class PlannerController {
         }
         try {
             Route route = computeRoute(theStartId, theEndId);
-            if (myLastRoute != null && myLastRoute.isSaved()
-                    && myLastRoute.getStart().equals(theStartId)
-                    && myLastRoute.getEnd().equals(theEndId)) {
-                // Replanning a saved route (for example after the weather
-                // changes) keeps its ID, so saving it updates the saved
-                // route instead of adding a duplicate.
-                route = route.withId(myLastRoute.getId());
+            if (myLastRoute != null && myLastRoute.isSaved() && !routeChanged(myLastRoute, route)) {
+                route = route.withId(myLastRoute.getId());     // New Route has the same path as the Last Route so it keeps the same ID
             }
             myLastRoute = route;
             myLastStartId = theStartId;
@@ -427,7 +415,7 @@ public class PlannerController {
         storeRoute();
         myLastSimulationRun = new SimulationRun(myLastRoute,
                 mySimulator.averageTrafficIntensity(myLastRoute), mySimulator.getWeather(),
-                mySafetyChecker.findHazards(theRoute),
+                mySafetyChecker.hazardCounts(myLastRoute), mySafetyChecker.getRouteConditions(),
                 mySafetyChecker.calculateSafetyRating(theRoute),
                 getNormalTime(theRoute), getSimulatedTime(theRoute));
         storeSimulationRun();
@@ -501,18 +489,9 @@ public class PlannerController {
         return myLastSimulationRun;
     }
 
-    public void setLastHazard(final Hazard theHazard) {
-        myLastHazard = Objects.requireNonNull(theHazard, "hazard must not be null");
-    }
-
-    public Hazard getLastHazard() {
-        return myLastHazard;
-    }
-
     /**
      * Saves the last planned route. A new route is inserted, and a saved
-     * route is updated only if it differs from the database copy. This
-     * method does not touch the view, so it can be unit tested.
+     * route is updated only if it differs from the database copy.
      *
      * @return whether the route was saved, updated or unchanged
      * @throws IllegalStateException if there is no route to save
@@ -524,25 +503,24 @@ public class PlannerController {
         }
         requireDatabase();
         final Route route = myLastRoute;
-        if (!route.isSaved()) {
-            final int routeId = myDatabase.saveRoute(route.getStart(), route.getEnd(),
-                    route.getPathString(), route.getDistance());
-            myLastRoute = route.withId(routeId);
-            return SaveResult.SAVED;
+        if (route.isSaved()) {
+            final Route stored = myDatabase.loadRoute(route.getId(), myMap);
+            if (!routeChanged(stored, route)) {
+                return SaveResult.NO_CHANGES;
+            }
         }
-        final Route stored = myDatabase.loadRoute(route.getId(), myMap);
-        if (!routeChanged(stored, route)) {
-            return SaveResult.NO_CHANGES;
-        }
-        myDatabase.updateRoute(route.getId(), route.getStart(), route.getEnd(),
+        final int routeId = myDatabase.saveRoute(route.getStart(), route.getEnd(),
                 route.getPathString(), route.getDistance());
-        return SaveResult.UPDATED;
+        myLastRoute = route.withId(routeId);
+        return SaveResult.SAVED;
     }
 
     /**
-     * Saves the last simulation run and its hazards. A new run is inserted
-     * with its hazards, and a saved run is updated only if it or its hazards
-     * differ from the database copy. The run's route must be saved first.
+     * Saves the last simulation run and its RouteConditions. A new run is inserted
+     * with its RouteConditions, and a saved run is updated only if it or its RouteConditions
+     * differ from the database copy. The run and its RouteConditions are always
+     * written together in one transaction, and the run keeps the hazards it was
+     * created with. The run's route must be saved first.
      * This method does not touch the view, so it can be unit tested.
      *
      * @return whether the run was saved, updated or unchanged
@@ -560,66 +538,20 @@ public class PlannerController {
         final Route savedRoute = findSavedRoute(run.getRoute());
 
         if (!run.isSaved()) {
-            final int simId = myDatabase.saveSimulationRun(savedRoute.getId(),
-                    run.getAverageTraffic(), run.getWeather(), run.getSafetyRating(),
-                    run.getNormalTime(), run.getSimulatedTime());
-            final List<Hazard> savedHazards = myDatabase.replaceHazards(simId, run.getHazards());
-            myLastSimulationRun = run.withSavedData(simId, savedRoute, savedHazards);
+            myLastSimulationRun = myDatabase.saveSimulationRun(run, savedRoute);
             return SaveResult.SAVED;
         }
 
         final SimulationRun stored = myDatabase.loadSimulationRun(run.getId(), myMap);
         final boolean runChanged = simulationRunChanged(stored, run, savedRoute.getId());
-        final boolean hazardsChanged = hazardsChanged(stored.getHazards(), run.getHazards());
-        if (!runChanged && !hazardsChanged) {
+        final boolean conditionsChanged = routeConditionsChanged(stored.getRouteConditions(), run.getRouteConditions());
+        if (!runChanged && !conditionsChanged) {
             return SaveResult.NO_CHANGES;
         }
-        if (runChanged) {
-            myDatabase.updateSimulationRun(run.getId(), savedRoute.getId(),
-                    run.getAverageTraffic(), run.getWeather(), run.getSafetyRating(),
-                    run.getNormalTime(), run.getSimulatedTime());
-        }
-        final List<Hazard> hazards = hazardsChanged
-                ? myDatabase.replaceHazards(run.getId(), run.getHazards())
-                : stored.getHazards();
-        myLastSimulationRun = run.withSavedData(run.getId(), savedRoute, hazards);
+        myLastSimulationRun = myDatabase.updateSimulationRun(run, savedRoute);
         return SaveResult.UPDATED;
     }
 
-    /**
-     * Saves the last selected hazard. A new hazard is inserted, and a saved
-     * hazard is updated only if it differs from the database copy. This
-     * method does not touch the view, so it can be unit tested.
-     *
-     * @return whether the hazard was saved, updated or unchanged
-     * @throws IllegalStateException if there is no hazard to save, or its
-     *                               simulation run has not been saved
-     * @throws SQLException if the database cannot be read or written
-     */
-    public SaveResult storeHazard() throws SQLException {
-        if (myLastHazard == null) {
-            throw new IllegalStateException("Select a hazard before attempting to save.");
-        }
-        final Hazard hazard = myLastHazard;
-        if (hazard.getSimId() == Hazard.UNSAVED_ID) {
-            throw new IllegalStateException(
-                    "Save the hazard's simulation run before saving the hazard.");
-        }
-        requireDatabase();
-        if (!hazard.isSaved()) {
-            final int hazardId = myDatabase.saveHazard(hazard.getSimId(), hazard.getType(),
-                    hazard.getPenalty());
-            myLastHazard = hazard.withIds(hazardId, hazard.getSimId());
-            return SaveResult.SAVED;
-        }
-        final Hazard stored = myDatabase.loadHazard(hazard.getId());
-        if (!hazardChanged(stored, hazard)) {
-            return SaveResult.NO_CHANGES;
-        }
-        myDatabase.updateHazard(hazard.getId(), hazard.getSimId(), hazard.getType(),
-                hazard.getPenalty());
-        return SaveResult.UPDATED;
-    }
 
     /**
      * Returns the saved version of a simulation run's route. The run may hold
@@ -650,6 +582,20 @@ public class PlannerController {
                 || Double.compare(theStored.getDistance(), theCurrent.getDistance()) != 0;
     }
 
+    private static boolean pathChanged(final Route theStored, final Route theCurrent) {
+        return !theStored.getPath().equals(theCurrent.getPath());
+    }
+
+    /**
+     * Returns whether a simulation run differs from its database copy. Hazards
+     * are compared by type only, because a loaded run has a count of 1 for
+     * each type.
+     *
+     * @param theStored the run as loaded from the database
+     * @param theCurrent the run as it is now
+     * @param theRouteId the ID of the saved route the run belongs to
+     * @return true if any saved value differs
+     */
     private static boolean simulationRunChanged(final SimulationRun theStored,
                                                 final SimulationRun theCurrent,
                                                 final int theRouteId) {
@@ -658,35 +604,30 @@ public class PlannerController {
                 || theStored.getWeather() != theCurrent.getWeather()
                 || theStored.getSafetyRating() != theCurrent.getSafetyRating()
                 || Double.compare(theStored.getNormalTime(), theCurrent.getNormalTime()) != 0
-                || Double.compare(theStored.getSimulatedTime(), theCurrent.getSimulatedTime()) != 0;
+                || Double.compare(theStored.getSimulatedTime(), theCurrent.getSimulatedTime()) != 0
+                || !theStored.getHazards().keySet().equals(theCurrent.getHazards().keySet());
     }
 
-    /**
-     * Returns whether two lists of hazards differ. Hazards only store their
-     * type, so the lists are the same when they hold the same types the same
-     * number of times, in any order. Database IDs are ignored.
-     *
-     * @param theStored the hazards saved in the database
-     * @param theCurrent the hazards being saved
-     * @return true if the lists differ, false otherwise
-     */
-    private static boolean hazardsChanged(final List<Hazard> theStored,
-                                          final List<Hazard> theCurrent) {
-        return !countTypes(theStored).equals(countTypes(theCurrent));
-    }
-
-    private static Map<Hazard.HazardType, Integer> countTypes(final List<Hazard> theHazards) {
-        final Map<Hazard.HazardType, Integer> counts = new EnumMap<>(Hazard.HazardType.class);
-        for (final Hazard hazard : theHazards) {
-            counts.merge(hazard.getType(), 1, Integer::sum);
+    private static boolean routeConditionsChanged(final List<RouteCondition> theStored, final List<RouteCondition> theCurrent) {
+        Objects.requireNonNull(theStored, "PlannerController: The stored RouteCondition conditions cannot be null.");
+        Objects.requireNonNull(theCurrent, "PlannerController: The current RouteCondition conditions cannot be null.");
+        if  (theStored.size() != theCurrent.size()) {
+            return true;
         }
-        return counts;
+        for (int i  = 0; i < theStored.size(); i++) {
+            if (routeConditionsChanged(theStored.get(i), theCurrent.get(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private static boolean hazardChanged(final Hazard theStored, final Hazard theCurrent) {
-        return theStored.getSimId() != theCurrent.getSimId()
-                || theStored.getType() != theCurrent.getType();
+    private static boolean routeConditionsChanged(final RouteCondition theStored, final RouteCondition theCurrent) {
+        return !theStored.getLocationId().equals(theCurrent.getLocationId())
+                || !theStored.getType().equals(theCurrent.getType())
+                || Double.compare(theStored.getDelay(), theCurrent.getDelay()) != 0;
     }
+
 
     // ------------------------------------------------------------------
     // Safety checking
@@ -859,7 +800,7 @@ public class PlannerController {
                     "Traffic delay must be zero or more minutes, was " + theMinutes);
         }
         final Road road = requireRoad(theId);
-        mySimulator.changeTraffic(road, theMinutes / MINUTES_PER_HOUR);
+        mySimulator.changeTraffic(road, theMinutes);
         mySimulator.setTrafficIntensity(road,
                 Math.min(1.0, theMinutes / MINUTES_FOR_FULL_TRAFFIC));
         conditionsChanged(String.format("Traffic on road %s -> %s set to %.0f minute(s).",

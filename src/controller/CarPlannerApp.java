@@ -25,7 +25,7 @@ import view.PlannerDashboard;
 public final class CarPlannerApp {
 
     /** The SQLite database file that saved routes are stored in. */
-    private static final String DATABASE_URL = "jdbc:sqlite:CarPlanner_DataBase.db";
+    private static final String DATABASE_URL = "jdbc:sqlite:CarPlanner_Database.db";
 
     /** Private constructor so this class cannot be instantiated. */
     private CarPlannerApp() {

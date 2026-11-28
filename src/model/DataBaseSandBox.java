@@ -8,6 +8,8 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.EnumMap;
+import java.util.List;
 
 /**
  * Sandbox for quick manual checks of RouteDatabase's insert and delete methods.
@@ -52,34 +54,38 @@ public final class DataBaseSandBox {
         failures += check(routeB != routeA, "a second route gets a different id");
         failures += check(countRows("routes") == 2, "routes has 2 rows after the second insert");
 
-        final int runA = db.saveSimulationRun(routeA, 0.5, EnvironmentSimulator.WeatherCondition.RAINY, 85, 0.25, 0.40);
-        failures += check(runA > 0, "saveSimulationRun returns a positive id");
+        final Route savedRouteA = new Route(routeA, "A", "D", List.of());
+        final SimulationRun runA = db.saveSimulationRun(new SimulationRun(savedRouteA, 0.5,
+                EnvironmentSimulator.WeatherCondition.RAINY, new EnumMap<>(Hazard.HazardType.class),
+                List.of(new RouteCondition("2", 0, RouteCondition.ConditionType.BLOCKED_ROAD)),
+                85, 0.25, 0.40), savedRouteA);
+        failures += check(runA.getId() > 0, "saveSimulationRun returns a positive id");
         failures += check(countRows("simulation_runs") == 1, "simulation_runs has 1 row");
-
-        final int hazardA = db.saveHazard(runA, Hazard.HazardType.BLOCKED_ROAD, Hazard.HazardType.BLOCKED_ROAD.getPenalty());
-        failures += check(hazardA > 0, "saveHazard returns a positive id");
-        failures += check(countRows("hazards") == 1, "hazards has 1 row");
+        failures += check(countRows("route_conditions") == 1, "route_conditions has 1 row");
 
         // ----- Foreign key enforcement -----
         boolean rejected = false;
         try {
-            db.saveSimulationRun(999, 0.0, EnvironmentSimulator.WeatherCondition.CLEAR, 100, 1.0, 1.0);
+            final Route missingRoute = new Route(999, "A", "D", List.of());
+            db.saveSimulationRun(new SimulationRun(missingRoute, 0.0,
+                    EnvironmentSimulator.WeatherCondition.CLEAR, new EnumMap<>(Hazard.HazardType.class),
+                    List.of(), 100, 1.0, 1.0), missingRoute);
         } catch (final SQLException ex) {
             rejected = true;
         }
         failures += check(rejected, "a run pointing to nonexistent route 999 is rejected");
 
         // ----- Deletes -----
-        db.deleteHazard(hazardA);
-        failures += check(countRows("hazards") == 0, "deleteHazard removes the hazard");
+        db.deleteRouteCondition(runA.getRouteConditions().get(0).getId());
+        failures += check(countRows("route_conditions") == 0, "deleteRouteCondition removes the condition");
 
-        db.saveHazard(runA, Hazard.HazardType.SHARP_TURN, Hazard.HazardType.SHARP_TURN.getPenalty());
+        db.updateSimulationRun(runA, savedRouteA);
         db.deleteRoute(routeA);
         failures += check(countRows("routes") == 1, "deleteRoute removes only that route");
         failures += check(countRows("simulation_runs") == 0,
                 "deleting a route also deletes its simulation runs (cascade)");
-        failures += check(countRows("hazards") == 0,
-                "deleting a route also deletes its runs' hazards (cascade)");
+        failures += check(countRows("route_conditions") == 0,
+                "deleting a route also deletes its runs' route conditions (cascade)");
 
         db.deleteRoute(999);
         failures += check(countRows("routes") == 1, "deleting a nonexistent id changes nothing");

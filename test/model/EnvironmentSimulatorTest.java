@@ -149,7 +149,7 @@ class EnvironmentSimulatorTest {
     @Test
     void testCalculateAdjustedTravelTimeWithTrafficDelay() {
         mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.CLEAR);
-        myRoad.setTrafficDelay(0.25);
+        myRoad.setTrafficDelay(15.0);
 
         double travelTime = mySimulator.calculateAdjustedTravelTime(myRoad);
 
@@ -161,9 +161,9 @@ class EnvironmentSimulatorTest {
      */
     @Test
     void testChangeTraffic() {
-        mySimulator.changeTraffic(myRoad, 0.25);
+        mySimulator.changeTraffic(myRoad, 15.0);
 
-        assertEquals(0.25, myRoad.getTrafficDelay(), 0.001);
+        assertEquals(15.0, myRoad.getTrafficDelay(), 0.001);
     }
 
     /**

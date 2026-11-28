@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,27 +52,21 @@ class RoutePlannerTest {
         myDA = new Road(6, "D", "A", 6.0, 60.0);
 
         myGraph = new MapGraph(
-                new ArrayList<>(Arrays.asList(myA, myB, myC, myD, myE)), new ArrayList<>());
-        myPlanner = new RoutePlanner(myGraph,
-                Arrays.asList(myAB, myBD, myAC, myCD, myAD, myDA));
+                new ArrayList<>(Arrays.asList(myA, myB, myC, myD, myE)),
+                new ArrayList<>(Arrays.asList(myAB, myBD, myAC, myCD, myAD, myDA)));
+        myPlanner = new RoutePlanner(myGraph);
     }
 
     @Test
     void testNullGraph() {
         assertThrows(IllegalArgumentException.class,
-                () -> new RoutePlanner(null, Collections.emptyList()));
+                () -> new RoutePlanner(null));
     }
 
     @Test
     void testNullRoads() {
         assertThrows(IllegalArgumentException.class,
                 () -> new RoutePlanner(myGraph, null));
-    }
-
-    @Test
-    void testNullRoadInList() {
-        assertThrows(IllegalArgumentException.class,
-                () -> new RoutePlanner(myGraph, Arrays.asList(myAB, null)));
     }
 
     @Test
@@ -110,7 +103,7 @@ class RoutePlannerTest {
 
     @Test
     void testTrafficChangesRoute() {
-        myCD.setTrafficDelay(5.0);
+        myCD.setTrafficDelay(300.0);
         assertEquals(List.of(myAD), myPlanner.findRoute(myA, myD));
     }
 
@@ -189,7 +182,7 @@ class RoutePlannerTest {
     @Test
     void testEmptyMap() {
         RoutePlanner planner = new RoutePlanner(
-                new MapGraph(new ArrayList<>(), new ArrayList<>()), Collections.emptyList());
+                new MapGraph(new ArrayList<>(), new ArrayList<>()));
         assertTrue(planner.findRoute(myA, myD).isEmpty());
     }
 
@@ -197,9 +190,9 @@ class RoutePlannerTest {
     void testIntersectionAddedLater() {
         Intersection f = new Intersection("F", 3, 3, false);
         Road df = new Road(7, "D", "F", 60.0, 60.0);
-        RoutePlanner planner = new RoutePlanner(myGraph, Arrays.asList(myAC, myCD, df));
-        assertTrue(planner.findRoute(myA, f).isEmpty());
+        assertTrue(myPlanner.findRoute(myA, f).isEmpty());
         myGraph.addIntersection(f);
-        assertEquals(List.of(myAC, myCD, df), planner.findRoute(myA, f));
+        myGraph.addRoad(df);
+        assertEquals(List.of(myAC, myCD, df), myPlanner.findRoute(myA, f));
     }
 }
