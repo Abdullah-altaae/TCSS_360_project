@@ -5,13 +5,7 @@
 
 package model;
 import java.sql.*;
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.StringJoiner;
+import java.util.*;
 
 /**
  * Saves, loads, and deletes generated routes, the simulation runs done on
@@ -298,6 +292,57 @@ public class RouteDatabase {
         }
     }
 
+
+    public List<RouteSummary> getRouteSummaries() throws SQLException {
+        final String sql =
+        """
+        SELECT r.route_id, r.start_node, r.end_node, r.distance,
+               COUNT(s.sim_id) AS run_count
+        FROM routes r
+        JOIN simulation_runs s ON s.route_id = r.route_id
+        GROUP BY r.route_id
+        ORDER BY r.route_id
+        """;
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            try (ResultSet rs = pstmt.executeQuery()) {
+                final List<RouteSummary> summaries = new ArrayList<>();
+                while (rs.next()) {
+                    summaries.add(new RouteSummary(rs.getInt("route_id"), rs.getString("start_node"), rs.getString("end_node"), rs.getDouble("distance"), rs.getInt("run_count")));
+                }
+                return summaries;
+            }
+        }
+    }
+
+    public List<RunSummary> getRunSummaries(final int routeId) throws SQLException {
+        final String sql =
+        """
+        SELECT s.sim_id, s.route_id, s.weather, s.safety_rating,
+                s.normal_time, s.simulated_time, s.hazard_types,
+                COUNT(c.condition_id) AS condition_count
+        FROM simulation_runs s
+        LEFT JOIN route_conditions c ON c.sim_id = s.sim_id
+        WHERE s.route_id = ?
+        GROUP BY s.sim_id
+        ORDER BY s.sim_id
+        """;
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setInt(1, routeId);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                final List<RunSummary> summaries = new ArrayList<>();
+                while (rs.next()) {
+                    summaries.add(new RunSummary(rs.getInt("sim_id"), rs.getInt("route_id"),
+                            EnvironmentSimulator.WeatherCondition.valueOf(rs.getString("weather")),
+                            rs.getInt("safety_rating"), rs.getDouble("normal_time"), rs.getDouble("simulated_time"),
+                            parseHazardsToDisplay(rs.getString("hazard_types")), rs.getInt("condition_count")));
+                }
+                return summaries;
+            }
+        }
+    }
+
     /**
      * Replaces all of a simulation run's RouteConditions with the given ones, using
      * the caller's connection so it is part of the caller's transaction.
@@ -387,6 +432,7 @@ public class RouteDatabase {
     }
 
 
+
     /**
      * Turns a stored path string such as "1,2,3" back into the roads it names,
      * in travel order.
@@ -442,7 +488,7 @@ public class RouteDatabase {
      *         empty string
      * @throws SQLException if the text names an unknown hazard type
      */
-    private static EnumMap<Hazard.HazardType, Integer> parseHazardTypes(final String theText)
+        private static EnumMap<Hazard.HazardType, Integer> parseHazardTypes(final String theText)
             throws SQLException {
         final EnumMap<Hazard.HazardType, Integer> hazards = new EnumMap<>(Hazard.HazardType.class);
         if (theText.isEmpty()) {
@@ -456,6 +502,31 @@ public class RouteDatabase {
             }
         }
         return hazards;
+    }
+
+    /**
+     * Turns a stored hazard types string such as "SHARP_TURN,HEAVY_TRAFFIC"
+     * back into the hazard types it names.
+     *
+     * @param theText the stored hazard types string
+     * @return the hazard types, which is empty for an empty string
+     * @throws SQLException if the string names a hazard type that does not exist
+     */
+    private Set<Hazard.HazardType> parseHazardsToDisplay(final String theText)
+            throws SQLException {
+        final Set<Hazard.HazardType> types = EnumSet.noneOf(Hazard.HazardType.class);
+        if (theText == null || theText.isBlank()) {
+            return types;
+        }
+        for (final String part : theText.split(",")) {
+            try {
+                types.add(Hazard.HazardType.valueOf(part.trim()));
+            } catch (final IllegalArgumentException ex) {
+                throw new SQLException("Saved run uses hazard type " + part
+                        + ", which does not exist", ex);
+            }
+        }
+        return types;
     }
 
     private void requireOneRowChanged(final int theRowCount, final String theName,
