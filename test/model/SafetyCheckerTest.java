@@ -46,5 +46,406 @@ public class SafetyCheckerTest {
         List<Road> blockedRoads = mySafetyChecker.findBlockedRoads(roads);
         assertEquals(0, blockedRoads.size());
     }
+    /**
+     * Tests that a route with a blocked road receives a safety rating of zero.
+     */
+    @Test void testBlockedRoadSafetyRating() {
+        myRoad.setBlocked(true);
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        int rating = mySafetyChecker.calculateSafetyRating(route);
+
+        assertEquals(0, rating);
+    }
+
+    /**
+     * Tests that a route without blocked roads is not automatically rated zero.
+     */
+    @Test void testUnblockedRoadSafetyRating() {
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        int rating = mySafetyChecker.calculateSafetyRating(route);
+        assertEquals(100, rating);
+    }
+
+    /**
+     * Tests that a route with a high safety score is marked as SAFE.
+     */
+    @Test void testGetSafetyRatingSafe() {
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        SafetyRating rating = mySafetyChecker.getSafetyRating(route);
+
+        assertEquals(SafetyRating.SAFE, rating);
+    }
+
+    /**
+     * Tests that a route with a Medium safety score is marked as Moderate.
+     */
+    @Test void testGetSafetyRatingModerate() {
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        mySimulator.setTrafficIntensity(myRoad, 0.7);
+
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        SafetyRating rating = mySafetyChecker.getSafetyRating(route);
+
+        assertEquals(SafetyRating.MODERATE, rating);
+    }
+
+    /**
+     * Tests that a route with a low safety score is marked as Unsafe.
+     */
+    @Test void testGetSafetyRatingUnsafe() {
+        Road road2 = new Road(2, "B", "C", 10.0, 60.0);
+        Road road3 = new Road(3, "C", "D", 10.0, 60.0);
+        Road road4 = new Road(4, "D", "E", 10.0, 60.0);
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+        route.add(road2);
+        route.add(road3);
+        route.add(road4);
+
+
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        mySimulator.setTrafficIntensity(myRoad, 0.7);
+        mySimulator.setTrafficIntensity(road2, 0.7);
+        mySimulator.setTrafficIntensity(road3, 0.7);
+        mySimulator.setTrafficIntensity(road4, 0.7);
+
+        SafetyRating rating = mySafetyChecker.getSafetyRating(route);
+
+        assertEquals(SafetyRating.UNSAFE, rating);
+    }
+
+    /**
+     * Tests that an empty route gives a safety score of 0.0.
+     */
+    @Test void testCalculateSafetyRatingEmptyRoute() {
+        List<Road> route = new ArrayList<>();
+        double rating = mySafetyChecker.calculateSafetyRating(route);
+
+        assertEquals(0.0, rating, 0.0);
+    }
+
+    /**
+     * Tests that an empty list is returned when there is not blocked roads.
+     */
+    @Test void testFindBlockedRoadsEmptyList() {
+        List<Road> route = new ArrayList<>();
+        List<Road> blockedRoads = mySafetyChecker.findBlockedRoads(route);
+
+        assertEquals(0, blockedRoads.size());
+    }
+
+    /**
+     * Tests that an empty list is returned when there are no hazards.
+     */
+    @Test void testFindHazardsEmptyRoute() {
+        List<Road> route = new ArrayList<>();
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        assertEquals(0, hazards.size());
+    }
+
+    /**
+     * Tests that a blocked road is rightfully considered a hazard
+     * and added to the hazard list.
+     */
+    @Test void testFindHazardsBlockedRoad() {
+        myRoad.setBlocked(true);
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean blockedRoad = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.BLOCKED_ROAD) {
+                blockedRoad = true;
+            }
+        }
+        assertTrue(blockedRoad);
+    }
+
+    /**
+     * Tests that an unblocked road is not considered a hazard
+     * and is not added to the hazard list.
+     */
+    @Test void testFindHazardsUnblockedRoad() {
+        myRoad.setBlocked(false);
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean blockedRoad = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.BLOCKED_ROAD) {
+                blockedRoad = true;
+            }
+        }
+        assertFalse(blockedRoad);
+    }
+
+    /**
+     * Tests that a snowy weather is considered a hazard
+     * and is added to the hazard list.
+     */
+    @Test void testFindHazardsSnow() {
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean snowHazard = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.SNOW) {
+                snowHazard = true;
+            }
+        }
+        assertTrue(snowHazard);
+    }
+
+    /**
+     * Tests that rainy weather and heavy traffic are
+     * considered a hazard and are added to the hazard list.
+     */
+    @Test void testFindHazardsRainAndTraffic() {
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.RAINY);
+        mySimulator.setTrafficIntensity(myRoad, 0.5);
+
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean rainHazard = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.RAIN_AND_TRAFFIC) {
+                rainHazard = true;
+            }
+        }
+        assertTrue(rainHazard);
+    }
+
+    /**
+     * Tests that heavy traffic is considered a hazard and
+     * is added to the hazard list.
+     */
+    @Test void testFindHazardsHeavyTraffic() {
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.CLEAR);
+        mySimulator.setTrafficIntensity(myRoad, 0.7);
+
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean trafficHazard = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.HEAVY_TRAFFIC) {
+                trafficHazard = true;
+            }
+        }
+        assertTrue(trafficHazard);
+    }
+
+    /**
+     * Tests that blocked intersections are considered a hazard and
+     * are added to the hazard list.
+     */
+    @Test void testFindHazardsBlockedIntersection() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, true);
+
+        Road road = new Road(2, "A", "B", 10.0, 60.0);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<Road> route = new ArrayList<>();
+        route.add(road);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean blockedIntersection = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.BLOCKED_INTERSECTION) {
+                blockedIntersection = true;
+            }
+        }
+        assertTrue(blockedIntersection);
+    }
+
+    /**
+     * Tests that sharp turns are considered a hazard and
+     * are added to the hazard list.
+     */
+    @Test void testFindHazardsSharpTurn() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+        Intersection intersectionC = new Intersection("C", 10, 10, false);
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        Road road2 = new Road(2, "B", "C", 10.0, 60.0);
+
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+        intersections.add(intersectionC);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+        roads.add(road2);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<Road> route = new ArrayList<>();
+        route.add(road);
+        route.add(road2);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean sharpTurn = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.SHARP_TURN) {
+                sharpTurn = true;
+            }
+        }
+        assertTrue(sharpTurn);
+    }
+
+    /**
+     * Tests that a route containing two roads
+     * returns its three endpoint intersections.
+     */
+    @Test void testFindRouteIntersections() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+        Intersection intersectionC = new Intersection("C", 20, 0, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        Road road2 = new Road(2, "B", "C", 10.0, 60.0);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+        intersections.add(intersectionC);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+        roads.add(road2);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<Road> route = new ArrayList<>();
+        route.add(road);
+        route.add(road2);
+
+        List<Intersection> routeIntersections =
+                mySafetyChecker.findRouteIntersections(route);
+
+        assertEquals(3, routeIntersections.size());
+
+        assertEquals("A", routeIntersections.get(0).getName());
+        assertEquals("B", routeIntersections.get(1).getName());
+        assertEquals("C", routeIntersections.get(2).getName());
+    }
+
+
+    /**
+     * Tests that a route containing a single road
+     * returns its two endpoint intersections.
+     */
+    @Test
+    void testFindRouteIntersectionsSingleRoad() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<Road> route = new ArrayList<>();
+        route.add(road);
+
+        List<Intersection> routeIntersections =
+                mySafetyChecker.findRouteIntersections(route);
+
+        assertEquals(2, routeIntersections.size());
+        assertEquals("A", routeIntersections.get(0).getName());
+        assertEquals("B", routeIntersections.get(1).getName());
+    }
+
+    @Test void testGetRouteConditionsBlockedIntersection() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, true);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<Road> route = new ArrayList<>();
+        route.add(road);
+
+        List<RouteCondition> conditions = mySafetyChecker.getRouteConditions();
+        boolean blockedIntersection = false;
+
+        String blockedIntersectionId = "";
+
+        for (RouteCondition condition : conditions) {
+            if (condition.getType() == RouteCondition.ConditionType.BLOCKED_INTERSECTION) {
+                blockedIntersection = true;
+                blockedIntersectionId = condition.getLocationId();
+            }
+        }
+        assertTrue(blockedIntersection);
+
+        assertEquals("B", blockedIntersectionId);
+    }
 
 }
