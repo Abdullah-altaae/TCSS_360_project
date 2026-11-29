@@ -193,6 +193,72 @@ ISSUES I HAD
    that route is created. I then spent time planning the best way to
    save it. This is not finished yet.
 
+Week 5/Iteration 5
+
+WHAT I WORKED ON
+- PlannerController and RouteDatabase (controller/model): fixed the bug
+  where re-planning a saved route after changing conditions kept the old
+  route ID, so saving overwrote the saved path and earlier simulation
+  runs no longer matched their route. I investigated it with DB Browser
+  and a test class and traced it to the saved branch of storeRoute. A
+  re-planned route now keeps its ID only if its path is exactly the
+  same. A different path is saved as a new route, so past runs keep the
+  route they were made on.
+- RouteCondition (model): created a new class for the conditions the
+  user sets on the map: blocked intersections, blocked roads and traffic
+  delays, each with its location and, for delays, the minutes. Route
+  planning and the safety checker are deterministic, so saving these
+  conditions with each run lets the original route, the safer
+  alternative route and the blocked roads be recreated when a run is
+  loaded, instead of saving each of them.
+- Replaced Hazard with RouteCondition in storage: the hazards table
+  became a route_conditions table, and I refactored RouteDatabase,
+  SimulationRun and PlannerController to match, including the save,
+  load, update and comparison methods, constructors, SQL and enum types.
+  Hazard was kept for the SafetyChecker's safety rating, and I removed
+  the old one-at-a-time hazard saving methods that were no longer used.
+- SimulationRun and RouteDatabase (model): SimulationRun now tracks how
+  many sharp turn, heavy traffic and rain and traffic hazards a run has,
+  and their types are saved in a new hazard_types column so they can be
+  shown in the load menu. A run and its conditions are now saved in one
+  transaction, so a run can't be saved without its conditions.
+- Load Route menu (view): added RouteSummary and RunSummary records that
+  carry only the data the menu needs, retrieval methods in RouteDatabase,
+  and PlannerController methods to access them. Built a JTree dialog that
+  lists each saved route with its simulation runs nested under it, and
+  only loads a route's runs when it is expanded. Added Load, Delete and
+  Cancel buttons. Delete asks the user to confirm, then removes the
+  route or run and its conditions from the database and the tree.
+  Restoring a selected run onto the map comes next.
+- Tests: wrote RouteConditionTest for the new class's validation, and
+  added PlannerController tests for saving and loading route conditions
+  and hazard types, and for storing an unchanged run.
+- Added Javadoc on the new and changed classes and methods.
+
+ISSUES I HAD
+1. I had to get familiar with JTree and its rules: how each node holds
+   its data, how a node's label comes from its toString, that a node
+   only shows an expand arrow if it has children, how to load child rows
+   only when a route is expanded, and how to update the tree through its
+   model after a delete.
+2. I struggled with managing how user-set conditions change the planned
+   route. Blocking a road or adding a delay can change the route between
+   the same two intersections, and the routes and simulation runs that
+   were already saved weren't protected from that. Saving again
+   overwrote the old path, so earlier runs no longer matched their route.
+3. To solve last week's problem of saving the recommended (safer
+   alternative) routes, I introduced a new type of object,
+   RouteCondition. Instead of saving every alternative route and blocked
+   road, it saves the conditions the user set, so the alternatives can
+   be recreated when a run is loaded.
+4. Replacing Hazard with RouteCondition took a lot of refactoring across
+   RouteDatabase, SimulationRun, PlannerController and the tests, while
+   keeping Hazard working for the SafetyChecker.
+5. Deciding what to add, remove and change to make the new class work
+   was a big part of the week: which data belonged with the user's
+   conditions and which with the safety results, which old methods to
+   remove, and how to keep each class's job clear as the design changed.
+
 
 
 
