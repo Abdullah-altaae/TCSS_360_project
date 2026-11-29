@@ -11,32 +11,19 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.sql.SQLException;
+import java.util.*;
 
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.JButton;
-import javax.swing.JComboBox;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JMenu;
-import javax.swing.JMenuBar;
-import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
-import javax.swing.KeyStroke;
+import javax.swing.*;
+import javax.swing.event.TreeExpansionEvent;
+import javax.swing.event.TreeWillExpandListener;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreeSelectionModel;
 
 import controller.PlannerController;
 import controller.PlannerController.SafetyReport;
-import model.Intersection;
-import model.MapGraph;
-import model.Road;
-import model.SafetyRating;
+import model.*;
 
 /**
  * The main window of the Self-Driving Car Route Planner (the view in MVC).
@@ -76,6 +63,9 @@ public class PlannerDashboard extends JFrame {
 
     /** Number of minutes in one hour. */
     private static final double MINUTES_PER_HOUR = 60.0;
+
+    /** Text of the placeholder row shown under a route until its runs are loaded. */
+    private static final String LOADING = "Loading...";
 
     /** The city map displayed by this dashboard. */
     private final MapGraph map;
@@ -143,9 +133,13 @@ public class PlannerDashboard extends JFrame {
         final JMenuItem loadItem = new JMenuItem("Load Route...");
         loadItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O,
                 InputEvent.CTRL_DOWN_MASK));
-        loadItem.addActionListener(theEvent -> JOptionPane.showMessageDialog(this,
-                "Loading saved routes will be added in the next version.",
-                "Load Route", JOptionPane.INFORMATION_MESSAGE));
+        loadItem.addActionListener(theEvent -> {
+            try {
+                showSavedRoutesDialog();
+            } catch (final SQLException ex) {
+                showError("Could not open saved routes: " + ex.getMessage());
+            }
+        });
 
         final JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(theEvent -> {
@@ -196,6 +190,236 @@ public class PlannerDashboard extends JFrame {
         menuBar.add(fileMenu);
         menuBar.add(helpMenu);
         return menuBar;
+    }
+
+    // ------------------------------------------------------------------
+    // Load/Delete Menu Creation and EventHandling
+    // ------------------------------------------------------------------
+
+    private void showSavedRoutesDialog() throws SQLException {
+        final JDialog loadMenu = new JDialog(this, "Load Routes", true);
+        final JTree tree = buildTreeModel();
+        final JScrollPane scroll = new JScrollPane(tree);
+        scroll.setPreferredSize(new Dimension(600, 320));
+        loadMenu.add(scroll, BorderLayout.CENTER);
+        loadMenu.add(buildSavedRoutesButtons(loadMenu, tree), BorderLayout.SOUTH);
+        loadMenu.pack();
+        loadMenu.setLocationRelativeTo(this);
+        loadMenu.setVisible(true);
+    }
+
+    private JTree buildTreeModel() throws SQLException {
+        final List<RouteSummary> summaries = controller.getRouteSummaries();
+        final DefaultMutableTreeNode invisibleRoot = new DefaultMutableTreeNode("HiddenRoot");
+        for (RouteSummary route : summaries) {
+            DefaultMutableTreeNode branch = new DefaultMutableTreeNode(new RouteItem(route));
+            if (route.runCount() > 0) {
+                branch.add(new DefaultMutableTreeNode(LOADING));
+            }
+            invisibleRoot.add(branch);
+        }
+        final JTree tree = new JTree(invisibleRoot);
+        tree.setRootVisible(false);
+        tree.setShowsRootHandles(true);
+        tree.addTreeWillExpandListener(new TreeWillExpandListener() {
+            @Override
+            public void treeWillExpand(final TreeExpansionEvent theEvent) {
+                final DefaultMutableTreeNode node = (DefaultMutableTreeNode) theEvent.getPath().getLastPathComponent();
+                if (node.getUserObject() instanceof RouteItem item && hasPlaceholder(node)) {
+                    node.removeAllChildren();
+                    try {
+                        for (final RunSummary run : controller.getRunSummaries(item.summary().routeId())) {
+                            node.add(new DefaultMutableTreeNode(new RunItem(run), false));
+                        }
+                    } catch (SQLException e) {
+                        throw new RuntimeException("Issue Generating RunSummaries: " + e);
+                    }
+                    ((DefaultTreeModel) tree.getModel()).nodeStructureChanged(node);
+                }
+            }
+
+            @Override
+            public void treeWillCollapse(final TreeExpansionEvent theEvent) {
+                // Will do nothing when a route is collapsed.
+            }
+        });
+        return tree;
+    }
+
+    /**
+     * Returns whether a route node still has only its loading placeholder.
+     *
+     * @param theNode the route node to check
+     * @return true if the node's runs have not been loaded yet
+     */
+    private static boolean hasPlaceholder(final DefaultMutableTreeNode theNode) {
+        return theNode.getChildCount() == 1
+                && LOADING.equals(((DefaultMutableTreeNode) theNode.getFirstChild()).getUserObject());
+    }
+
+    /**
+     * Builds the Load, Delete and Cancel buttons for the saved routes dialog.
+     * Load only works on a run; Delete works on a route or a run.
+     *
+     * @param theDialog the dialog the buttons belong to
+     * @param theTree the saved routes tree
+     * @return the button panel
+     */
+    private JPanel buildSavedRoutesButtons(final JDialog theDialog, final JTree theTree) {
+        final JButton loadButton = new JButton("Load");
+        loadButton.setEnabled(false);
+        loadButton.addActionListener(theEvent -> onLoadSelected(theDialog, theTree));
+
+        final JButton deleteButton = new JButton("Delete");
+        deleteButton.setEnabled(false);
+        deleteButton.addActionListener(theEvent -> onDeleteSelected(theDialog, theTree));
+
+        final JButton cancelButton = new JButton("Cancel");
+        cancelButton.addActionListener(theEvent -> theDialog.dispose());
+
+        theTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        theTree.addTreeSelectionListener(theEvent -> {
+            final Object selected = selectedItem(theTree);
+            loadButton.setEnabled(selected instanceof RunItem);
+            deleteButton.setEnabled(selected instanceof RouteItem || selected instanceof RunItem);
+        });
+
+        final JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
+        left.add(deleteButton);
+        final JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 8));
+        right.add(cancelButton);
+        right.add(loadButton);
+
+        final JPanel panel = new JPanel(new BorderLayout());
+        panel.add(left, BorderLayout.WEST);
+        panel.add(right, BorderLayout.EAST);
+        theDialog.getRootPane().setDefaultButton(loadButton);
+        return panel;
+    }
+
+    /**
+     * Handles the Load button by sending the selected run to the controller
+     * and closing the dialog.
+     *
+     * @param theDialog the saved routes dialog
+     * @param theTree the saved routes tree
+     */
+    private void onLoadSelected(final JDialog theDialog, final JTree theTree) {
+        if (selectedItem(theTree) instanceof RunItem run) {
+            controller.handleLoadRun(run.summary().simId());
+            theDialog.dispose();
+        }
+    }
+
+    /**
+     * Handles the Delete button. Asks the user to confirm, then deletes the
+     * selected route or run and removes it from the tree.
+     *
+     * @param theDialog the saved routes dialog
+     * @param theTree the saved routes tree
+     */
+    private void onDeleteSelected(final JDialog theDialog, final JTree theTree) {
+        final DefaultMutableTreeNode node =
+                (DefaultMutableTreeNode) theTree.getLastSelectedPathComponent();
+        if (node == null) {
+            return;
+        }
+        final String what = node.getUserObject() instanceof RouteItem
+                ? "this route and all of its saved runs" : "this saved run";
+        final int choice = JOptionPane.showConfirmDialog(theDialog,
+                "Delete " + what + "?\n" + node + "\n\nThis cannot be undone.",
+                "Confirm Delete", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        final DefaultTreeModel model = (DefaultTreeModel) theTree.getModel();
+        if (node.getUserObject() instanceof RouteItem route) {
+            if (controller.handleDeleteRoute(route.summary().routeId())) {
+                model.removeNodeFromParent(node);
+            }
+        } else if (node.getUserObject() instanceof RunItem run) {
+            final DefaultMutableTreeNode routeNode = (DefaultMutableTreeNode) node.getParent();
+            if (controller.handleDeleteRun(run.summary().simId(), run.summary().routeId())) {
+                model.removeNodeFromParent(node);
+                if (routeNode.getChildCount() == 0) {
+                    model.removeNodeFromParent(routeNode);
+                } else {
+                    final RouteSummary old = ((RouteItem) routeNode.getUserObject()).summary();
+                    routeNode.setUserObject(new RouteItem(new RouteSummary(old.routeId(),
+                            old.start(), old.end(), old.distance(), old.runCount() - 1)));
+                    model.nodeChanged(routeNode);
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the item in the selected tree row, or null if no row is selected.
+     *
+     * @param theTree the saved routes tree
+     * @return the selected row's item, or null
+     */
+    private static Object selectedItem(final JTree theTree) {
+        final DefaultMutableTreeNode node =
+                (DefaultMutableTreeNode) theTree.getLastSelectedPathComponent();
+        return node == null ? null : node.getUserObject();
+    }
+
+    /**
+     * A route row in the saved routes tree. Keeps the route's summary so its
+     * runs can be looked up, and shows a readable label.
+     *
+     * @param summary the saved route this row shows
+     */
+    private record RouteItem(RouteSummary summary) {
+
+        @Override
+        public String toString() {
+            final int runs = summary.runCount();
+            return String.format("Route #%d: %s -> %s  (%.1f mi, %d %s)",
+                    summary.routeId(), summary.start(), summary.end(),
+                    summary.distance(), runs, runs == 1 ? "run" : "runs");
+        }
+    }
+
+    /**
+     * A run row in the saved routes tree. Keeps the run's summary so it can be
+     * loaded, and shows a readable label.
+     *
+     * @param summary the saved run this row shows
+     */
+    private record RunItem(RunSummary summary) {
+
+        @Override
+        public String toString() {
+            final int conditions = summary.conditionCount();
+            return String.format("Run #%d: %s, rating %d, %.0f -> %.0f min, %d %s, %s",
+                    summary.simId(), summary.weather(), summary.safetyRating(),
+                    summary.normalTime() * MINUTES_PER_HOUR,
+                    summary.simulatedTime() * MINUTES_PER_HOUR,
+                    conditions, conditions == 1 ? "condition" : "conditions",
+                    formatHazards(summary.hazardTypes()));
+        }
+    }
+
+    /**
+     * Lists hazard types in a fixed order as readable text, for example
+     * "hazards: sharp turn, heavy traffic".
+     *
+     * @param theTypes the hazard types to list
+     * @return the readable list, or "no hazards" if there are none
+     */
+    private static String formatHazards(final Set<Hazard.HazardType> theTypes) {
+        if (theTypes.isEmpty()) {
+            return "no hazards";
+        }
+        final StringJoiner joiner = new StringJoiner(", ", "hazards: ", "");
+        for (final Hazard.HazardType type : Hazard.HazardType.values()) {
+            if (theTypes.contains(type)) {
+                joiner.add(type.name().toLowerCase().replace('_', ' '));
+            }
+        }
+        return joiner.toString();
     }
 
     /**

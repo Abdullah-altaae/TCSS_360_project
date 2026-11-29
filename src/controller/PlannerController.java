@@ -552,6 +552,96 @@ public class PlannerController {
         return SaveResult.UPDATED;
     }
 
+    public List<RouteSummary> getRouteSummaries() throws SQLException {
+        return myDatabase.getRouteSummaries();
+    }
+
+    public List<RunSummary> getRunSummaries(final int theRouteId) throws SQLException {
+        return myDatabase.getRunSummaries(theRouteId);
+    }
+
+    /**
+     * Handles loading a saved simulation run picked in the Load Route dialog.
+     * Not finished yet: restoring the run's conditions comes next.
+     *
+     * @param theSimId the ID of the run to load
+     */
+    public void handleLoadRun(final int theSimId) {
+        myView.showMessage("Loading run #" + theSimId + " is not finished yet.");
+    }
+
+    /**
+     * Handles deleting a saved route from the Load Route dialog. Its
+     * simulation runs and their conditions are deleted with it.
+     *
+     * @param theRouteId the ID of the route to delete
+     * @return true if the route was deleted, false if it could not be
+     */
+    public boolean handleDeleteRoute(final int theRouteId) {
+        if (!myDatabaseReady) {
+            myView.showError("Saved routes cannot be deleted. " + myDatabaseProblem);
+            return false;
+        }
+        try {
+            myDatabase.deleteRoute(theRouteId);
+            forgetDeletedRoute(theRouteId);
+            myView.showMessage("Deleted saved route #" + theRouteId + ".");
+            return true;
+        } catch (final SQLException ex) {
+            myView.showError("Could not delete route #" + theRouteId + ": " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Handles deleting a saved simulation run from the Load Route dialog.
+     * If it was the route's last run, the route is deleted too.
+     *
+     * @param theSimId the ID of the run to delete
+     * @param theRouteId the ID of the route the run belongs to
+     * @return true if the run was deleted, false if it could not be
+     */
+    public boolean handleDeleteRun(final int theSimId, final int theRouteId) {
+        if (!myDatabaseReady) {
+            myView.showError("Saved runs cannot be deleted. " + myDatabaseProblem);
+            return false;
+        }
+        try {
+            myDatabase.deleteSimulationRun(theSimId);
+            if (myLastSimulationRun != null && myLastSimulationRun.getId() == theSimId) {
+                myLastSimulationRun = null;
+            }
+            if (myDatabase.getRunSummaries(theRouteId).isEmpty()) {
+                myDatabase.deleteRoute(theRouteId);
+                forgetDeletedRoute(theRouteId);
+            }
+            myView.showMessage("Deleted saved run #" + theSimId + ".");
+            return true;
+        } catch (final SQLException ex) {
+            myView.showError("Could not delete run #" + theSimId + ": " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Forgets the database IDs of the last route and run if that route was
+     * just deleted, so saving again adds a new route instead of looking for
+     * one that no longer exists.
+     *
+     * @param theRouteId the ID of the deleted route
+     */
+    private void forgetDeletedRoute(final int theRouteId) {
+        if (myLastRoute != null && myLastRoute.getId() == theRouteId) {
+            myLastRoute = new Route(myLastRoute.getStart(), myLastRoute.getEnd(),
+                    myLastRoute.getPath());
+        }
+        if (myLastSimulationRun != null
+                && myLastSimulationRun.getRoute().getId() == theRouteId) {
+            myLastSimulationRun = null;
+        }
+    }
+
+
 
     /**
      * Returns the saved version of a simulation run's route. The run may hold
