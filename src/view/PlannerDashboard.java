@@ -11,11 +11,13 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.io.File;
 import java.sql.SQLException;
 import java.util.*;
 
 import javax.swing.*;
 import javax.swing.event.TreeExpansionEvent;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.event.TreeWillExpandListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -45,7 +47,7 @@ import model.*;
  * </p>
  *
  * @author Anjana Virani
- * @version 21 November 2026
+ * @version 29 November 2026
  */
 public class PlannerDashboard extends JFrame {
 
@@ -114,7 +116,32 @@ public class PlannerDashboard extends JFrame {
     }
 
     /**
-     * Builds the menu bar with File (Save Route, Load Route, Exit) and
+     * Handles File &gt; Export Route Plan: asks the user where to save the
+     * CSV file and passes the choice to the controller. The suggested file
+     * name uses the route's start and end, for example "route_A_to_G.csv".
+     */
+    private void onExportRoute() {
+        if (controller.getLastRoute() == null) {
+            showError("Plan or load a route before exporting it.");
+            return;
+        }
+        final JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Export Route Plan");
+        chooser.setFileFilter(new FileNameExtensionFilter("CSV files (*.csv)", "csv"));
+        chooser.setSelectedFile(new File("route_" + controller.getLastRoute().getStart()
+                + "_to_" + controller.getLastRoute().getEnd() + ".csv"));
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            File file = chooser.getSelectedFile();
+            if (!file.getName().toLowerCase().endsWith(".csv")) {
+                file = new File(file.getParentFile(), file.getName() + ".csv");
+            }
+            controller.handleExportRoute(file.toPath());
+        }
+    }
+
+    /**
+     * Builds the menu bar with File (Save Route, Load Route, Export Route
+     * Plan, Exit) and
      * Help (About, Instructions) menus.
      *
      * @return the completed menu bar
@@ -141,6 +168,11 @@ public class PlannerDashboard extends JFrame {
             }
         });
 
+        final JMenuItem exportItem = new JMenuItem("Export Route Plan (CSV)...");
+        exportItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E,
+                InputEvent.CTRL_DOWN_MASK));
+        exportItem.addActionListener(theEvent -> onExportRoute());
+
         final JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(theEvent -> {
             dispose();
@@ -149,6 +181,7 @@ public class PlannerDashboard extends JFrame {
 
         fileMenu.add(saveItem);
         fileMenu.add(loadItem);
+        fileMenu.add(exportItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
@@ -159,7 +192,7 @@ public class PlannerDashboard extends JFrame {
         aboutItem.addActionListener(theEvent -> JOptionPane.showMessageDialog(this,
                 "Self-Driving Car Route Planner and Safety Checker\n"
                         + "Team: Abdullah, Felix, Allia, Anjana\n"
-                        + "Version: Iteration 4",
+                        + "Version: Iteration 5",
                 "About", JOptionPane.INFORMATION_MESSAGE));
 
         final JMenuItem instructionsItem = new JMenuItem("Instructions");
@@ -181,7 +214,10 @@ public class PlannerDashboard extends JFrame {
                         + "  Red = blocked\n"
                         + "  Dashed green = safer alternative route\n\n"
                         + "File > Save Route (Ctrl+S) saves the current route with\n"
-                        + "its conditions, travel times and hazards.",
+                        + "its conditions, travel times and hazards.\n"
+                        + "File > Load Route (Ctrl+O) shows saved routes and loads one.\n"
+                        + "File > Export Route Plan (Ctrl+E) saves the route and its\n"
+                        + "hazard analysis as a CSV file for Excel or Google Sheets.",
                 "Instructions", JOptionPane.INFORMATION_MESSAGE));
 
         helpMenu.add(aboutItem);

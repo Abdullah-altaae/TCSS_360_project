@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -34,7 +35,7 @@ import model.EnvironmentSimulator.WeatherCondition;
  * </p>
  *
  * @author Anjana Virani
- * @version 21 November 2026
+ * @version 29 November 2026
  */
 class PlannerControllerTest {
 
@@ -777,5 +778,111 @@ class PlannerControllerTest {
         assertEquals(first, second);
         assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM routes"), 1e-9);
         assertEquals(2.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+    }
+
+    // ---------- exporting route plans (CSV) ----------
+
+    /** The exported plan has a summary with the start, end, weather and safety. */
+    @Test
+    void testCsvSummary() {
+        final String csv = myController.buildRoutePlanCsv(
+                myController.computeRoute("A", "C").getPath());
+        assertTrue(csv.startsWith("Route Plan"));
+        assertTrue(csv.contains("Start,A"));
+        assertTrue(csv.contains("End,C"));
+        assertTrue(csv.contains("Weather,CLEAR"));
+        assertTrue(csv.contains("Total distance (mi),2.0"));
+        assertTrue(csv.contains("Normal time (min),4.0"));
+        assertTrue(csv.contains("Safety score,100"));
+        assertTrue(csv.contains("Safety rating,SAFE"));
+    }
+
+    /** The exported plan has one row per road, in travel order. */
+    @Test
+    void testCsvRoadRows() {
+        final String csv = myController.buildRoutePlanCsv(
+                myController.computeRoute("A", "C").getPath());
+        assertTrue(csv.contains("Step,From,To,Distance (mi)"));
+        assertTrue(csv.contains("1,A,B,1.0,30.0,0.0,2.0,No,No"));
+        assertTrue(csv.contains("2,B,C,1.0,30.0,0.0,2.0,No,No"));
+    }
+
+    /** A route with no hazards says so in the plan. */
+    @Test
+    void testCsvNoHazards() {
+        final String csv = myController.buildRoutePlanCsv(
+                myController.computeRoute("A", "C").getPath());
+        assertTrue(csv.contains("No hazards found on this route"));
+    }
+
+    /** Weather and its effect on the time are part of the plan. */
+    @Test
+    void testCsvSnowHazard() {
+        final List<Road> route = myController.computeRoute("A", "C").getPath();
+        myController.setWeather(WeatherCondition.SNOWY);
+        final String csv = myController.buildRoutePlanCsv(route);
+        assertTrue(csv.contains("Weather,SNOWY"));
+        assertTrue(csv.contains("Snowy weather"));
+        assertFalse(csv.contains("Simulated time (min),4.0"));
+    }
+
+    /** A road with heavy traffic is marked as a hazard in its row. */
+    @Test
+    void testCsvTrafficRowMarked() {
+        final List<Road> route = myController.computeRoute("A", "C").getPath();
+        myController.setTrafficDelay(route.get(0).getId(), 20);
+        final String csv = myController.buildRoutePlanCsv(route);
+        assertTrue(csv.contains("1,A,B,1.0,30.0,20.0,22.0,No,Yes"));
+        assertTrue(csv.contains("Heavy traffic on A -> B"));
+    }
+
+    /** A blocked road on the route is shown as blocked in its row. */
+    @Test
+    void testCsvBlockedRoad() {
+        final List<Road> route = myController.computeRoute("A", "C").getPath();
+        myController.setRoadBlocked(route.get(1).getId(), true);
+        final String csv = myController.buildRoutePlanCsv(route);
+        assertTrue(csv.contains("2,B,C,1.0,30.0,0.0,2.0,Yes,Yes"));
+        assertTrue(csv.contains("Safety rating,UNSAFE"));
+    }
+
+    /** An empty route cannot be exported. */
+    @Test
+    void testCsvEmptyRoute() {
+        assertThrows(IllegalArgumentException.class,
+                () -> myController.buildRoutePlanCsv(List.of()));
+    }
+
+    /** A null route cannot be exported. */
+    @Test
+    void testCsvNullRoute() {
+        assertThrows(NullPointerException.class,
+                () -> myController.buildRoutePlanCsv(null));
+    }
+
+    /** Values with commas or quotes are quoted so the CSV stays valid. */
+    @Test
+    void testCsvEscape() {
+        assertEquals("plain", PlannerController.csvEscape("plain"));
+        assertEquals("\"A, B\"", PlannerController.csvEscape("A, B"));
+        assertEquals("\"say \"\"hi\"\"\"", PlannerController.csvEscape("say \"hi\""));
+    }
+
+    /** The plan is written to a file with the same text. */
+    @Test
+    void testExportRoutePlanWritesFile() throws IOException {
+        final List<Road> route = myController.computeRoute("A", "C").getPath();
+        final Path file = Files.createTempFile("route-plan", ".csv");
+        file.toFile().deleteOnExit();
+        myController.exportRoutePlan(route, file);
+        assertEquals(myController.buildRoutePlanCsv(route), Files.readString(file));
+    }
+
+    /** Exporting needs a file. */
+    @Test
+    void testExportRoutePlanNullFile() {
+        final List<Road> route = myController.computeRoute("A", "C").getPath();
+        assertThrows(NullPointerException.class,
+                () -> myController.exportRoutePlan(route, null));
     }
 }
