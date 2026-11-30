@@ -265,8 +265,7 @@ ISSUES I HAD
    remove, and how to keep each class's job clear as the design changed.
 
 
-
-
+   
 Abdullah Altaae 
 what i worked on 
 1 road 
@@ -336,7 +335,7 @@ i was mostly looking into how this should be done, i spent a good amount of time
 watching how this is going to work. i have an understanding of where thing should be in the future. but i
 still need time to do the work required.
 
-Week 4/Iteration 4
+Week 5/Iteration 5
 Abdullah Altaae
 
 what i worked on
