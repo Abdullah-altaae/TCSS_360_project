@@ -84,7 +84,12 @@ What I worked on:
 - Created a RoadObstacle class that handles obtsacles that block the road. I added a few methods that in EnvironmentSimulator class
   that also simulates these obstacles in the program.
 - I editted older tests and added more unit tests to EnvironmentSimulator.
-- Added tests for RoadObstacle class. 
+- Added tests for RoadObstacle class.
+
+Week 5:
+What I worked on:
+- Created a RoadObstacle Test class that tests the functionality of RoadObstacle class. 
+- Created a SafetyChecker Test class that tests the functionality of SafetyChecker class. 
 
 
 
