@@ -1,5 +1,9 @@
 package controller;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,7 +42,7 @@ import view.PlannerDashboard;
  * </p>
  *
  * @author Anjana Virani
- * @version 21 November 2026
+ * @version 29 November 2026
  */
 public class PlannerController {
 
@@ -56,6 +60,9 @@ public class PlannerController {
 
     /** Traffic intensity at which SafetyChecker reports rain with traffic. */
     private static final double RAIN_TRAFFIC = 0.5;
+
+    /** Number of minutes in one hour, used when exporting route plans. */
+    private static final double MINUTES_PER_HOUR = 60.0;
 
     /** The Url used to create the RouteDatabase object. */
     private static final String myDBUrl = "jdbc:sqlite:CarPlanner_Database.db";
@@ -718,6 +725,157 @@ public class PlannerController {
                 || Double.compare(theStored.getDelay(), theCurrent.getDelay()) != 0;
     }
 
+
+    // ------------------------------------------------------------------
+    // Exporting route plans (CSV)
+    // ------------------------------------------------------------------
+
+    /**
+     * Builds a route plan with its hazard analysis as CSV (comma-separated)
+     * text that a spreadsheet program can open. The plan has three parts:
+     * a summary (start, end, weather, distance, normal and simulated time,
+     * safety score and rating), one row per road of the route, and the list
+     * of hazards with a safer alternative route if there is one.
+     * This method does not touch the view, so it can be unit tested.
+     *
+     * @param theRoute the route to export
+     * @return the route plan as CSV text
+     * @throws NullPointerException if theRoute is null
+     * @throws IllegalArgumentException if theRoute has no roads
+     */
+    public String buildRoutePlanCsv(final List<Road> theRoute) {
+        Objects.requireNonNull(theRoute, "route must not be null");
+        if (theRoute.isEmpty()) {
+            throw new IllegalArgumentException("There is no route to export.");
+        }
+        final SafetyReport report = checkSafety(theRoute);
+        final String start = theRoute.get(0).getStart();
+        final String end = theRoute.get(theRoute.size() - 1).getEnd();
+        double distance = 0;
+        for (final Road road : theRoute) {
+            distance += road.getDistance();
+        }
+
+        final StringBuilder csv = new StringBuilder();
+        csvRow(csv, "Route Plan");
+        csvRow(csv, "Start", start);
+        csvRow(csv, "End", end);
+        csvRow(csv, "Weather", String.valueOf(getWeather()));
+        csvRow(csv, "Total distance (mi)", format(distance));
+        csvRow(csv, "Normal time (min)", format(getNormalTime(theRoute) * MINUTES_PER_HOUR));
+        csvRow(csv, "Simulated time (min)",
+                format(getSimulatedTime(theRoute) * MINUTES_PER_HOUR));
+        csvRow(csv, "Safety score", String.valueOf(report.getScore()));
+        csvRow(csv, "Safety rating", String.valueOf(report.getRating()));
+        csv.append(System.lineSeparator());
+
+        csvRow(csv, "Step", "From", "To", "Distance (mi)", "Speed limit (mph)",
+                "Traffic delay (min)", "Travel time (min)", "Blocked", "Hazard");
+        int step = 1;
+        for (final Road road : theRoute) {
+            csvRow(csv, String.valueOf(step++), road.getStart(), road.getEnd(),
+                    format(road.getDistance()), format(road.getSpeedLimit()),
+                    format(road.getTrafficDelay()),
+                    format(getAdjustedTravelTime(road) * MINUTES_PER_HOUR),
+                    road.isBlocked() ? "Yes" : "No",
+                    report.getHazardRoadIds().contains(road.getId()) ? "Yes" : "No");
+        }
+        csv.append(System.lineSeparator());
+
+        csvRow(csv, "Hazards");
+        if (report.hasHazards()) {
+            for (final String warning : report.getWarnings()) {
+                csvRow(csv, warning);
+            }
+        } else {
+            csvRow(csv, "No hazards found on this route");
+        }
+        if (report.hasAlternative()) {
+            final StringBuilder path = new StringBuilder(report.getAlternative().get(0).getStart());
+            for (final Road road : report.getAlternative()) {
+                path.append(" -> ").append(road.getEnd());
+            }
+            csvRow(csv, "Safer alternative", path.toString(),
+                    "Score " + report.getAlternativeScore());
+        }
+        return csv.toString();
+    }
+
+    /**
+     * Writes a route plan with its hazard analysis to a CSV file.
+     *
+     * @param theRoute the route to export
+     * @param theFile the file to write; it is replaced if it already exists
+     * @throws NullPointerException if theRoute or theFile is null
+     * @throws IllegalArgumentException if theRoute has no roads
+     * @throws IOException if the file cannot be written
+     */
+    public void exportRoutePlan(final List<Road> theRoute, final Path theFile)
+            throws IOException {
+        Objects.requireNonNull(theFile, "file must not be null");
+        Files.writeString(theFile, buildRoutePlanCsv(theRoute), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Handles File &gt; Export Route Plan: writes the route currently shown to
+     * the given file and reports the result in the view.
+     *
+     * @param theFile the file chosen by the user
+     */
+    public void handleExportRoute(final Path theFile) {
+        if (myLastRoute == null || myLastRoute.getPath().isEmpty()) {
+            myView.showError("Plan or load a route before exporting it.");
+            return;
+        }
+        try {
+            exportRoutePlan(myLastRoute.getPath(), theFile);
+            myView.showMessage("Route plan exported to " + theFile.toAbsolutePath());
+        } catch (final IOException ex) {
+            myView.showError("Could not export the route plan: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Escapes one CSV value. Values that contain a comma, a quote or a line
+     * break are put in quotes, and quotes inside them are doubled.
+     *
+     * @param theValue the value
+     * @return the value, safe to put in a CSV file
+     */
+    static String csvEscape(final String theValue) {
+        if (theValue.contains(",") || theValue.contains("\"")
+                || theValue.contains("\n") || theValue.contains("\r")) {
+            return "\"" + theValue.replace("\"", "\"\"") + "\"";
+        }
+        return theValue;
+    }
+
+    /**
+     * Adds one CSV row (values separated by commas, then a line break).
+     *
+     * @param theCsv the text to add the row to
+     * @param theValues the values of the row
+     */
+    private static void csvRow(final StringBuilder theCsv, final String... theValues) {
+        for (int i = 0; i < theValues.length; i++) {
+            if (i > 0) {
+                theCsv.append(',');
+            }
+            theCsv.append(csvEscape(theValues[i]));
+        }
+        theCsv.append(System.lineSeparator());
+    }
+
+    /**
+     * Formats a number with one decimal place, always with a dot, so the CSV
+     * reads the same on every computer.
+     *
+     * @param theNumber the number
+     * @return the formatted number, for example "2.5"
+     */
+    private static String format(final double theNumber) {
+        return String.format(java.util.Locale.US, "%.1f", theNumber);
+    }
 
     // ------------------------------------------------------------------
     // Safety checking
