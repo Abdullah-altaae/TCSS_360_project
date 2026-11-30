@@ -42,7 +42,12 @@ public final class Road {
     /** Whether this road is currently blocked. */
     private boolean myBlocked;
 
+    /**
+     * The points this road passes through, as {x, y} map coordinates from its
+     * start to its end, or an empty list if it is drawn as a straight line.
+     */
     private List<int[]> myShape = Collections.emptyList();
+
     /**
      * Constructs an open road with no traffic delay.
      *
@@ -237,6 +242,14 @@ public final class Road {
     }
 
 
+    /**
+     * Returns the points this road passes through, from its start to its end,
+     * so the view can draw curved roads. Each point is {x, y} in map
+     * coordinates. The list and its points are copies.
+     *
+     * @return the shape points, or an empty list if this road has no shape
+     *         and is drawn as a straight line between its intersections
+     */
     public List<int[]> getShape() {
         final List<int[]> copy = new ArrayList<>();
         for (final int[] point : myShape) {
@@ -245,6 +258,15 @@ public final class Road {
         return Collections.unmodifiableList(copy);
     }
 
+    /**
+     * Sets the points this road passes through, from its start to its end.
+     * The list and its points are copied. An empty list means the road is
+     * drawn as a straight line.
+     *
+     * @param theShape the shape points, each {x, y} in map coordinates
+     * @throws IllegalArgumentException if theShape is null, or a point is null
+     *                                  or does not have exactly two values
+     */
     public void setShape(final List<int[]> theShape) {
         if (theShape == null) {
             throw new IllegalArgumentException("shape must not be null");

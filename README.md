@@ -336,7 +336,28 @@ i was mostly looking into how this should be done, i spent a good amount of time
 watching how this is going to work. i have an understanding of where thing should be in the future. but i
 still need time to do the work required.
 
+Week 4/Iteration 4
+Abdullah Altaae
 
+what i worked on
+1. OsmMapLoader
+   finished it and integrated it with the app, so it loads the real Seattle
+   map from data/map.osm. added javadoc.
+- intersections are named after their streets ("2nd Avenue & Columbia Street")
+- merged fake intersections where a street is just split (767 down to 328)
+- kept only the connected part of the map so routes almost always work
+- roads keep their real curved shape
+- reads speed limits from the file
+2. road
+- added javadoc to getShape and setShape.
+3. CarPlannerApp
+- loads data/map.osm at startup, falls back to the sample map if it fails.
+4. PlannerDashboard
+- draws curved roads, centers the map, added zoom and drag.
+
+ISSUES I HAD
+- the map path was wrong at first, the file was in the data folder
+-  most routes show UNSAFE because SafetyChecker counts every turn, needs fixing in SafetyChecker
 Week 4/Iteration 4
 
 Anjana Virani
