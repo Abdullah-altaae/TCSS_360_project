@@ -352,3 +352,22 @@ ISSUES I HAD
 1. My branch was out of date with main, and IntelliJ settings files (.iml) blocked switching branches and pulling.
 2. SQLite driver was not set up on my computer, so saving failed until I added libraries.
 3. The database file in the repo used an old table layout, so I deleted it and let the program create a new one.
+
+Week /Iteration 5
+
+Anjana Virani
+What I worked on
+- File > Export Route Plan (CSV) (Ctrl+E): saves the current route and its hazard analysis as a CSV file that opens in Excel or Google Sheets. 
+- The file has a summary (start, end, weather, distance, normal and simulated time, safety score and rating), one row per road, and the list of 
+  hazards with a safer alternative route if there is one. This is one of the extra credit items in the project description.
+- Added buildRoutPlanCsv, exportRoutePlan and handleExportRoute to PlannerController, and the menu item and Save window to PlannerDashboard.
+- Updated Help > Instructions with Load Route and Export Route Plan.
+- 11 new JUnit tests for the export (73 tests passing in PlannerControllerTest).
+
+Issues I had
+
+1. Road now stores the traffic delay in minutes instead of hours, so I matched that in the export.
+2. My branch was behind main, and IntelliJ settings files (.iml, .idea) and my local database file blocked pulling and merging until 
+   I rolled them back or deleted them.
+3. The SQLite library setting was lost when I rolled back the .iml file, so the database tests failed until I added the library again.
+4. A connection reset error stopped one pull from GitHub, so I had to try again.
