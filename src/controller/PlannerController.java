@@ -1033,6 +1033,47 @@ public class PlannerController {
     }
 
     /**
+     * Allows you to add obstacles to a road.
+     *
+     * @param theRoadId the ID of the road
+     * @param theType the type of obstacle
+     * @throws IllegalArgumentException if no road has that ID
+     * @throws NullPointerException if the obstacle type is null
+     */
+    public void addRoadObstacle(int theRoadId, RoadObstacle.ObstacleType theType) {
+        final Road road = requireRoad(theRoadId);
+        final RoadObstacle obstacle = new RoadObstacle(road, theType);
+        mySimulator.addRoadObstacle(obstacle);
+
+        conditionsChanged("Added " + theType + " obstacle to road " + road.getStart() + " -> " +
+                        road.getEnd() + ".");
+    }
+
+    /**
+     * Removes an active obstacles from a road.
+     *
+     * @param theRoadId the ID of the road
+     * @param theType the type of obstacle
+     * @throws IllegalArgumentException if no road has that ID
+     */
+    public void removeRoadObstacle(int theRoadId, RoadObstacle.ObstacleType theType) {
+        final Road road = requireRoad(theRoadId);
+        final List<RoadObstacle> obstacles = mySimulator.getRoadObstacles();
+
+        for (RoadObstacle obstacle : obstacles) {
+            if (obstacle.getRoad().equals(road) && obstacle.getObstacleType() == theType
+                    && obstacle.isActive()) {
+                mySimulator.removeRoadObstacle(obstacle);
+                conditionsChanged("Removed " + theType + " obstacle from road "
+                        + road.getStart() + " -> " + road.getEnd() + ".");
+                return;
+            }
+        }
+        conditionsChanged("No active " + theType + " obstacle found on road "
+                + road.getStart() + " -> " + road.getEnd() + ".");
+    }
+
+    /**
      * Sets the traffic delay on a road. The delay also sets the road's
      * traffic intensity for the SafetyChecker: 20 minutes or more is the
      * heaviest traffic (1.0), and 10 minutes is 0.5.

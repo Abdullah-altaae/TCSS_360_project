@@ -19,6 +19,7 @@ import javax.swing.SpinnerNumberModel;
 import controller.PlannerController;
 import model.EnvironmentSimulator.WeatherCondition;
 import model.Road;
+import model.RoadObstacle;
 
 /**
  * The simulation control panel shown on the side of the dashboard.
@@ -54,6 +55,8 @@ public class SimulationPanel extends JPanel {
 
     /** Drop-down of road labels, in the same order as myRoadIds. */
     private JComboBox<String> myRoadBox;
+
+    private JComboBox<RoadObstacle.ObstacleType> myObstacleBox;
 
     /** The road ID for each entry in myRoadBox. */
     private final List<Integer> myRoadIds = new ArrayList<>();
@@ -136,6 +139,7 @@ public class SimulationPanel extends JPanel {
         }
         myRoadBox = new JComboBox<>(labels.toArray(new String[0]));
 
+        /*
         final JButton block = new JButton("Block");
         block.addActionListener(theEvent -> {
             if (hasSelectedRoad()) {
@@ -149,6 +153,25 @@ public class SimulationPanel extends JPanel {
                 myController.setRoadBlocked(selectedRoadId(), false);
             }
         });
+         */
+        myObstacleBox = new JComboBox<>(RoadObstacle.ObstacleType.values());
+
+        final JButton addObstacle = new JButton("Add Obstacle");
+        addObstacle.addActionListener(theEvent -> {
+            if (hasSelectedRoad()) {
+                myController.addRoadObstacle(selectedRoadId(),
+                        (RoadObstacle.ObstacleType) myObstacleBox.getSelectedItem());
+            }
+        });
+
+        final JButton removeObstacle = new JButton("Remove Obstacle");
+        removeObstacle.addActionListener(theEvent -> {
+            if (hasSelectedRoad()) {
+                myController.removeRoadObstacle(selectedRoadId(),
+                        (RoadObstacle.ObstacleType) myObstacleBox.getSelectedItem());
+            }
+        });
+
 
         myTrafficSpinner = new JSpinner(
                 new SpinnerNumberModel(0, 0, MAX_TRAFFIC_MINUTES, TRAFFIC_STEP_MINUTES));
@@ -162,8 +185,15 @@ public class SimulationPanel extends JPanel {
         });
 
         final JPanel section = createSection("Road");
+        //section.add(row(myRoadBox));
+        //section.add(row(block, unblock));
+
         section.add(row(myRoadBox));
-        section.add(row(block, unblock));
+        section.add(row(new JLabel("Obstacle type:")));
+        section.add(row(myObstacleBox));
+        section.add(row(addObstacle));
+        section.add(row(removeObstacle));
+
         section.add(row(new JLabel("Traffic delay (min):")));
         section.add(row(myTrafficSpinner, setTraffic));
         return section;
