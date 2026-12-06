@@ -8,7 +8,7 @@ import java.util.*;
  * conditions and calculates the adjusted travel time.
  *
  * @author Allia Hussain
- * @version 31 October 2026
+ * @version 28 Nov 2026
  */
 public class EnvironmentSimulator {
 
@@ -314,6 +314,4 @@ public class EnvironmentSimulator {
     public List<RoadObstacle> getRoadObstacles() {
         return new ArrayList<>(myRoadObstacles);
     }
-
-
 }

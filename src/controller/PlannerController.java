@@ -1050,7 +1050,7 @@ public class PlannerController {
     }
 
     /**
-     * Removes an active obstacles from a road.
+     * Removes an active obstacle from a road.
      *
      * @param theRoadId the ID of the road
      * @param theType the type of obstacle
@@ -1104,6 +1104,11 @@ public class PlannerController {
         mySimulator.setWeather(WeatherCondition.CLEAR);
         for (final Intersection intersection : myMap.getIntersections()) {
             mySimulator.unblockIntersection(intersection);
+        }
+        for (final RoadObstacle obstacle : mySimulator.getRoadObstacles()) {
+            if (obstacle.isActive()) {
+                mySimulator.removeRoadObstacle(obstacle);
+            }
         }
         for (final Road road : myMap.getRoads()) {
             mySimulator.unBlockedRoad(road);
