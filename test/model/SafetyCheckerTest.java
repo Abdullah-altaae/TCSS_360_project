@@ -587,6 +587,45 @@ public class SafetyCheckerTest {
         assertEquals("1", blockedRoadId);
     }
 
+    /**
+     * Tests that getRouteConditions identifies traffic
+     * delays and returns the affected road's ID.
+     */
+    @Test void testGetRouteConditionsTrafficDelay() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        road.setTrafficDelay(5.0);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<RouteCondition> conditions = mySafetyChecker.getRouteConditions();
+        boolean trafficDelay = false;
+
+        String trafficDelayRoadId = "";
+
+        for (RouteCondition condition : conditions) {
+            if (condition.getType() == RouteCondition.ConditionType.TRAFFIC_DELAY) {
+                trafficDelay = true;
+                trafficDelayRoadId = condition.getLocationId();
+                assertEquals(5.0, condition.getDelay(), 0.001);
+            }
+        }
+        assertTrue(trafficDelay);
+
+        assertEquals("1", trafficDelayRoadId);
+    }
+
 
 
     /**
