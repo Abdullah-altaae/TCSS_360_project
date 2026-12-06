@@ -126,7 +126,7 @@ public class SimulationPanel extends JPanel {
     }
 
     /**
-     * Builds the road section with a drop-down of roads, Block and Unblock
+     * Builds the road section with a drop-down of roads, obstacle add and remove
      * buttons, and a traffic delay setting.
      *
      * @return the road section
@@ -139,21 +139,6 @@ public class SimulationPanel extends JPanel {
         }
         myRoadBox = new JComboBox<>(labels.toArray(new String[0]));
 
-        /*
-        final JButton block = new JButton("Block");
-        block.addActionListener(theEvent -> {
-            if (hasSelectedRoad()) {
-                myController.setRoadBlocked(selectedRoadId(), true);
-            }
-        });
-
-        final JButton unblock = new JButton("Unblock");
-        unblock.addActionListener(theEvent -> {
-            if (hasSelectedRoad()) {
-                myController.setRoadBlocked(selectedRoadId(), false);
-            }
-        });
-         */
         myObstacleBox = new JComboBox<>(RoadObstacle.ObstacleType.values());
 
         final JButton addObstacle = new JButton("Add Obstacle");
@@ -172,7 +157,6 @@ public class SimulationPanel extends JPanel {
             }
         });
 
-
         myTrafficSpinner = new JSpinner(
                 new SpinnerNumberModel(0, 0, MAX_TRAFFIC_MINUTES, TRAFFIC_STEP_MINUTES));
 
@@ -185,8 +169,6 @@ public class SimulationPanel extends JPanel {
         });
 
         final JPanel section = createSection("Road");
-        //section.add(row(myRoadBox));
-        //section.add(row(block, unblock));
 
         section.add(row(myRoadBox));
         section.add(row(new JLabel("Obstacle type:")));

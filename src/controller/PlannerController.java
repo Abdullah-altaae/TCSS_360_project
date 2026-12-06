@@ -1050,7 +1050,7 @@ public class PlannerController {
     }
 
     /**
-     * Removes an active obstacle from a road.
+     * Removes one  active obstacle from a road.
      *
      * @param theRoadId the ID of the road
      * @param theType the type of obstacle
@@ -1097,8 +1097,8 @@ public class PlannerController {
     }
 
     /**
-     * Resets every condition: clear weather, no traffic, and no blocked
-     * roads or intersections.
+     * Resets every condition: clear weather, no traffic, clears active
+     * road obstacles and no blocked roads or intersections.
      */
     public void resetConditions() {
         mySimulator.setWeather(WeatherCondition.CLEAR);
