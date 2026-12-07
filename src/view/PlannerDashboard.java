@@ -16,7 +16,9 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
 import java.io.File;
 import java.sql.SQLException;
 import java.util.*;
@@ -200,6 +202,14 @@ public class PlannerDashboard extends JFrame {
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
+        final JMenu viewMenu = new JMenu("View");
+        viewMenu.setMnemonic(KeyEvent.VK_V);
+        final JCheckBoxMenuItem carItem = new JCheckBoxMenuItem("Drive Car Along Route", true);
+        carItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D,
+                InputEvent.CTRL_DOWN_MASK));
+        carItem.addActionListener(theEvent -> mapPanel.setCarShown(carItem.isSelected()));
+        viewMenu.add(carItem);
+
         final JMenu helpMenu = new JMenu("Help");
         helpMenu.setMnemonic(KeyEvent.VK_H);
 
@@ -207,7 +217,7 @@ public class PlannerDashboard extends JFrame {
         aboutItem.addActionListener(theEvent -> JOptionPane.showMessageDialog(this,
                 "Self-Driving Car Route Planner and Safety Checker\n"
                         + "Team: Abdullah, Felix, Allia, Anjana\n"
-                        + "Version: Iteration 5",
+                        + "Version: Iteration 6",
                 "About", JOptionPane.INFORMATION_MESSAGE));
 
         final JMenuItem instructionsItem = new JMenuItem("Instructions");
@@ -234,13 +244,17 @@ public class PlannerDashboard extends JFrame {
                         + "its conditions, travel times and hazards.\n"
                         + "File > Load Route (Ctrl+O) shows saved routes and loads one.\n"
                         + "File > Export Route Plan (Ctrl+E) saves the route and its\n"
-                        + "hazard analysis as a CSV file for Excel or Google Sheets.",
+                        + "hazard analysis as a CSV file for Excel or Google Sheets.\n\n"
+                        + "A small red car drives along the planned route. It slows\n"
+                        + "down on slower roads and roads with traffic.\n"
+                        + "View > Drive Car Along Route (Ctrl+D) turns it on or off.",
                 "Instructions", JOptionPane.INFORMATION_MESSAGE));
 
         helpMenu.add(aboutItem);
         helpMenu.add(instructionsItem);
 
         menuBar.add(fileMenu);
+        menuBar.add(viewMenu);
         menuBar.add(helpMenu);
         return menuBar;
     }
@@ -817,6 +831,45 @@ public class PlannerDashboard extends JFrame {
         /** Name of the selected intersection, or null if none is selected. */
         private String mySelectedIntersectionId;
 
+        /** How long the car takes to drive the whole route, in milliseconds. */
+        private static final int CAR_TRIP_MS = 10_000;
+
+        /** How long the car waits at the end before starting again, in milliseconds. */
+        private static final int CAR_PAUSE_MS = 1_500;
+
+        /** Time between car animation frames, in milliseconds (about 30 frames a second). */
+        private static final int CAR_FRAME_MS = 33;
+
+        /** Length of the car in pixels. */
+        private static final int CAR_LENGTH = 22;
+
+        /** Width of the car in pixels. */
+        private static final int CAR_WIDTH = 12;
+
+        /** Color of the car's body. */
+        private static final Color CAR_COLOR = new Color(220, 30, 40);
+
+        /** Color of the car's windows. */
+        private static final Color WINDOW_COLOR = new Color(170, 215, 255);
+
+        /** Timer that moves the car, running only while there is a route to drive. */
+        private final javax.swing.Timer myCarTimer = new javax.swing.Timer(CAR_FRAME_MS, theEvent -> repaint());
+
+        /** The x map coordinates of the points the car drives through, in order. */
+        private double[] myCarX = new double[0];
+
+        /** The y map coordinates of the points the car drives through, in order. */
+        private double[] myCarY = new double[0];
+
+        /** When (milliseconds into the trip) the car reaches each point. */
+        private double[] myCarTime = new double[0];
+
+        /** When the car's current trip started (System.currentTimeMillis). */
+        private long myCarStart;
+
+        /** Whether the user wants to see the car (View menu). */
+        private boolean myCarShown = true;
+
         /** ID of the selected road, or null if none is selected. */
         private Integer mySelectedRoadId;
 
@@ -836,7 +889,180 @@ public class PlannerDashboard extends JFrame {
          */
         void setRoute(final List<Road> theRoute) {
             myRoute = new ArrayList<>(theRoute);
+            buildCarPath();
             repaint();
+        }
+
+        /**
+         * Turns the car animation on or off and redraws.
+         *
+         * @param theShown true to show the car driving along the route
+         */
+        void setCarShown(final boolean theShown) {
+            myCarShown = theShown;
+            buildCarPath();
+            repaint();
+        }
+
+        /**
+         * Works out the points the car drives through and when it reaches
+         * each one, then starts the car from the beginning of the route.
+         * Each road gets a share of the trip time based on how long it takes
+         * to drive (distance / speed limit, plus traffic delay), so the car
+         * slows down on slow or busy roads. Within a road the car moves at
+         * an even speed along the road's shape.
+         */
+        private void buildCarPath() {
+            final List<double[]> points = new ArrayList<>();
+            final List<Double> roadHours = new ArrayList<>();
+            final List<Integer> roadFirstPoint = new ArrayList<>();
+            double totalHours = 0;
+            for (final Road road : myRoute) {
+                final List<double[]> roadPoints = roadPoints(road);
+                if (roadPoints.size() < 2) {
+                    continue;
+                }
+                roadFirstPoint.add(points.size());
+                points.addAll(roadPoints);
+                final double hours = road.getDistance() / Math.max(1.0, road.getSpeedLimit())
+                        + road.getTrafficDelay() / MINUTES_PER_HOUR;
+                // Every road gets at least a little time so very short roads still show.
+                final double share = Math.max(hours, 1e-4);
+                roadHours.add(share);
+                totalHours += share;
+            }
+            final int count = points.size();
+            myCarX = new double[count];
+            myCarY = new double[count];
+            myCarTime = new double[count];
+            double roadStartMs = 0;
+            for (int r = 0; r < roadHours.size(); r++) {
+                final int first = roadFirstPoint.get(r);
+                final int last = r + 1 < roadFirstPoint.size()
+                        ? roadFirstPoint.get(r + 1) - 1 : count - 1;
+                final double roadMs = CAR_TRIP_MS * roadHours.get(r) / totalHours;
+                double length = 0;
+                for (int i = first + 1; i <= last; i++) {
+                    length += distance(points.get(i - 1), points.get(i));
+                }
+                double along = 0;
+                for (int i = first; i <= last; i++) {
+                    if (i > first) {
+                        along += distance(points.get(i - 1), points.get(i));
+                    }
+                    myCarX[i] = points.get(i)[0];
+                    myCarY[i] = points.get(i)[1];
+                    myCarTime[i] = roadStartMs
+                            + (length > 0 ? roadMs * along / length : roadMs * (i - first)
+                            / Math.max(1, last - first));
+                }
+                roadStartMs += roadMs;
+            }
+            myCarStart = System.currentTimeMillis();
+            if (myCarShown && count >= 2) {
+                myCarTimer.start();
+            } else {
+                myCarTimer.stop();
+            }
+        }
+
+        /**
+         * Returns the points along a road from its start to its end, in map
+         * coordinates: the road's shape if it has one, otherwise its two
+         * intersections. Returns an empty list if they can't be found.
+         *
+         * @param theRoad the road
+         * @return the road's points in driving order
+         */
+        private List<double[]> roadPoints(final Road theRoad) {
+            final List<double[]> result = new ArrayList<>();
+            final List<int[]> shape = theRoad.getShape();
+            if (shape.size() >= 2) {
+                for (final int[] point : shape) {
+                    result.add(new double[] {point[0], point[1]});
+                }
+                return result;
+            }
+            final Intersection start = controller.findIntersection(theRoad.getStart());
+            final Intersection end = controller.findIntersection(theRoad.getEnd());
+            if (start != null && end != null) {
+                result.add(new double[] {start.getX(), start.getY()});
+                result.add(new double[] {end.getX(), end.getY()});
+            }
+            return result;
+        }
+
+        /**
+         * Returns the straight-line distance between two points.
+         *
+         * @param theA the first point {x, y}
+         * @param theB the second point {x, y}
+         * @return the distance between them
+         */
+        private static double distance(final double[] theA, final double[] theB) {
+            return Math.hypot(theB[0] - theA[0], theB[1] - theA[1]);
+        }
+
+        /**
+         * Draws the car where it is right now on its trip, pointing the way
+         * it is driving. After the end of the route it waits a moment and
+         * starts again from the beginning.
+         *
+         * @param theG2 the graphics context
+         */
+        private void drawCar(final Graphics2D theG2) {
+            final int count = myCarTime.length;
+            if (!myCarShown || count < 2) {
+                return;
+            }
+            long elapsed = System.currentTimeMillis() - myCarStart;
+            if (elapsed > CAR_TRIP_MS + CAR_PAUSE_MS) {
+                myCarStart = System.currentTimeMillis();
+                elapsed = 0;
+            }
+            // Find the piece of the route the car is on now.
+            int i = 1;
+            while (i < count - 1 && myCarTime[i] < elapsed) {
+                i++;
+            }
+            final double span = myCarTime[i] - myCarTime[i - 1];
+            final double fraction = span > 0
+                    ? Math.min(1.0, Math.max(0.0, (elapsed - myCarTime[i - 1]) / span)) : 1.0;
+            final double x = myCarX[i - 1] + (myCarX[i] - myCarX[i - 1]) * fraction;
+            final double y = myCarY[i - 1] + (myCarY[i] - myCarY[i - 1]) * fraction;
+            final double angle = Math.atan2(myCarY[i] - myCarY[i - 1],
+                    myCarX[i] - myCarX[i - 1]);
+
+            final Graphics2D g = (Graphics2D) theG2.create();
+            g.translate(myOffsetX + x * myScale, myOffsetY + y * myScale);
+            g.rotate(angle);
+            final double halfL = CAR_LENGTH / 2.0;
+            final double halfW = CAR_WIDTH / 2.0;
+            // Wheels.
+            g.setColor(Color.BLACK);
+            final int wheelL = CAR_LENGTH / 4;
+            final int wheelW = 3;
+            for (final double wx : new double[] {-halfL + 2, halfL - 2 - wheelL}) {
+                g.fill(new RoundRectangle2D.Double(wx, -halfW - 1, wheelL, wheelW, 2, 2));
+                g.fill(new RoundRectangle2D.Double(wx, halfW - wheelW + 1, wheelL, wheelW, 2, 2));
+            }
+            // Body.
+            final RoundRectangle2D body = new RoundRectangle2D.Double(-halfL, -halfW,
+                    CAR_LENGTH, CAR_WIDTH, 7, 7);
+            g.setColor(CAR_COLOR);
+            g.fill(body);
+            g.setColor(Color.BLACK);
+            g.setStroke(new BasicStroke(1.2f));
+            g.draw(body);
+            // Windshield at the front, rear window at the back.
+            g.setColor(WINDOW_COLOR);
+            g.fill(new RoundRectangle2D.Double(halfL - 9, -halfW + 2, 4, CAR_WIDTH - 4, 2, 2));
+            g.fill(new RoundRectangle2D.Double(-halfL + 3, -halfW + 2.5, 3, CAR_WIDTH - 5, 2, 2));
+            // Headlights.
+            g.setColor(Color.YELLOW);
+            g.fillOval((int) halfL - 3, (int) -halfW + 1, 3, 3);
+            g.fillOval((int) halfL - 3, (int) halfW - 4, 3, 3);
+            g.dispose();
         }
 
         /**
@@ -977,6 +1203,7 @@ public class PlannerDashboard extends JFrame {
                 }
             }
 
+            drawCar(g2);
             drawLegend(g2);
             drawZoomHint(g2);
             g2.dispose();
