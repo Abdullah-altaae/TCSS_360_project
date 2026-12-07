@@ -101,6 +101,16 @@ public class SimulationPanel extends JPanel {
     }
 
     /**
+     * Shows the given weather in the weather drop-down, for example after a
+     * saved run is loaded. The controller's weather is not set again.
+     *
+     * @param theWeather the weather to show
+     */
+    public void showWeather(final WeatherCondition theWeather) {
+        myWeatherBox.setSelectedItem(theWeather);
+    }
+
+    /**
      * Builds the weather section with a drop-down of weather conditions.
      *
      * @return the weather section
@@ -108,8 +118,12 @@ public class SimulationPanel extends JPanel {
     private JPanel buildWeatherSection() {
         myWeatherBox = new JComboBox<>(WeatherCondition.values());
         myWeatherBox.setSelectedItem(myController.getWeather());
-        myWeatherBox.addActionListener(theEvent -> myController.setWeather(
-                (WeatherCondition) myWeatherBox.getSelectedItem()));
+        myWeatherBox.addActionListener(theEvent -> {
+            final WeatherCondition weather = (WeatherCondition) myWeatherBox.getSelectedItem();
+            if (weather != myController.getWeather()) {
+                myController.setWeather(weather);
+            }
+        });
 
         final JPanel section = createSection("Weather");
         section.add(row(myWeatherBox));

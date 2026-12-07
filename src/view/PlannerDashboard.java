@@ -99,6 +99,9 @@ public class PlannerDashboard extends JFrame {
     /** Panel that draws the map and the highlighted route. */
     private final MapPanel mapPanel;
 
+    /** Side panel with the weather and condition controls. */
+    private final SimulationPanel simulationPanel;
+
     /**
      * Creates the dashboard window for the given map and controller.
      *
@@ -115,10 +118,11 @@ public class PlannerDashboard extends JFrame {
         setLayout(new BorderLayout(8, 8));
 
         mapPanel = new MapPanel();
+        simulationPanel = new SimulationPanel(controller);
         add(buildInputPanel(), BorderLayout.NORTH);
         add(mapPanel, BorderLayout.CENTER);
         add(buildLogPanel(), BorderLayout.SOUTH);
-        add(new SimulationPanel(controller), BorderLayout.EAST);
+        add(simulationPanel, BorderLayout.EAST);
 
         setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
         setLocationRelativeTo(null);
@@ -703,6 +707,16 @@ public class PlannerDashboard extends JFrame {
      */
     public void showSelectedRoad(final Integer theId) {
         mapPanel.setSelectedRoad(theId);
+    }
+
+    /**
+     * Shows the given weather in the Simulation panel, for example after a
+     * saved run is loaded.
+     *
+     * @param theWeather the weather to show
+     */
+    public void showWeather(final EnvironmentSimulator.WeatherCondition theWeather) {
+        simulationPanel.showWeather(theWeather);
     }
 
     /**

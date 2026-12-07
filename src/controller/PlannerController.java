@@ -656,13 +656,85 @@ public class PlannerController {
     }
 
     /**
-     * Handles loading a saved simulation run picked in the Load Route dialog.
-     * Not finished yet: restoring the run's conditions comes next.
+     * Loads a saved simulation run and makes it the current run. The map is
+     * set back to the run's weather and conditions, and the run's route
+     * becomes the current route. This method does not touch the view, so it
+     * can be unit tested.
+     *
+     * @param theSimId the ID of the run to load
+     * @return the loaded run
+     * @throws IllegalStateException if the database is not ready
+     * @throws IllegalArgumentException if a saved condition is on an
+     *                                  intersection or road that is not on the
+     *                                  map; the map is left unchanged
+     * @throws SQLException if the run cannot be loaded
+     */
+    public SimulationRun loadRun(final int theSimId) throws SQLException {
+        requireDatabase();
+        final SimulationRun run = myDatabase.loadSimulationRun(theSimId, myMap);
+        restoreConditions(run);
+        myLastRoute = run.getRoute();
+        myLastStartId = myLastRoute.getStart();
+        myLastEndId = myLastRoute.getEnd();
+        myLastSimulationRun = run;
+        return run;
+    }
+
+    /**
+     * Handles loading a saved simulation run picked in the Load Route dialog:
+     * restores its weather and conditions, then shows its route, safety
+     * report and a message.
      *
      * @param theSimId the ID of the run to load
      */
     public void handleLoadRun(final int theSimId) {
-        myView.showMessage("Loading run #" + theSimId + " is not finished yet.");
+        if (!myDatabaseReady) {
+            myView.showError("Saved runs cannot be loaded. " + myDatabaseProblem);
+            return;
+        }
+        try {
+            final SimulationRun run = loadRun(theSimId);
+            final List<Road> path = run.getRoute().getPath();
+            myView.showWeather(run.getWeather());
+            myView.refreshMap();
+            myView.showMessage("Loaded run #" + theSimId + " (" + run.getRoute().getStart()
+                    + " -> " + run.getRoute().getEnd() + ", weather " + run.getWeather() + ").");
+            myView.showRoute(path);
+            myView.showSafetyReport(checkSafety(path));
+        } catch (final SQLException | IllegalArgumentException ex) {
+            myView.showError("Could not load run #" + theSimId + ": " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Sets the map back to a saved run's weather and conditions. Every other
+     * condition is cleared first. Every condition's location is checked
+     * before anything changes.
+     *
+     * @param theRun the run whose weather and conditions to restore
+     * @throws IllegalArgumentException if a condition is on an intersection or
+     *                                  road that is not on the map
+     */
+    private void restoreConditions(final SimulationRun theRun) {
+        for (final RouteCondition condition : theRun.getRouteConditions()) {
+            if (condition.getType() == RouteCondition.ConditionType.BLOCKED_INTERSECTION) {
+                requireIntersection(condition.getLocationId());
+            } else {
+                requireRoad(Integer.parseInt(condition.getLocationId()));
+            }
+        }
+        clearConditions();
+        mySimulator.setWeather(theRun.getWeather());
+        for (final RouteCondition condition : theRun.getRouteConditions()) {
+            if (condition.getType() == RouteCondition.ConditionType.BLOCKED_INTERSECTION) {
+                mySimulator.blockIntersection(requireIntersection(condition.getLocationId()));
+            } else if (condition.getType() == RouteCondition.ConditionType.BLOCKED_ROAD) {
+                mySimulator.blockRoad(requireRoad(Integer.parseInt(condition.getLocationId())));
+            } else {
+                applyTrafficDelay(requireRoad(Integer.parseInt(condition.getLocationId())),
+                        condition.getDelay());
+            }
+        }
     }
 
     /**
@@ -1209,9 +1281,7 @@ public class PlannerController {
                     "Traffic delay must be zero or more minutes, was " + theMinutes);
         }
         final Road road = requireRoad(theId);
-        mySimulator.changeTraffic(road, theMinutes);
-        mySimulator.setTrafficIntensity(road,
-                Math.min(1.0, theMinutes / MINUTES_FOR_FULL_TRAFFIC));
+        applyTrafficDelay(road, theMinutes);
         conditionsChanged(String.format("Traffic on road %s -> %s set to %.0f minute(s).",
                 road.getStart(), road.getEnd(), theMinutes));
     }
@@ -1221,6 +1291,28 @@ public class PlannerController {
      * road obstacles and no blocked roads or intersections.
      */
     public void resetConditions() {
+        clearConditions();
+        conditionsChanged("All conditions reset to normal.");
+    }
+
+    /**
+     * Sets a road's traffic delay and the matching traffic intensity: 20
+     * minutes or more is the heaviest traffic (1.0), and 10 minutes is 0.5.
+     *
+     * @param theRoad the road
+     * @param theMinutes the extra travel time caused by traffic, in minutes
+     */
+    private void applyTrafficDelay(final Road theRoad, final double theMinutes) {
+        mySimulator.changeTraffic(theRoad, theMinutes);
+        mySimulator.setTrafficIntensity(theRoad,
+                Math.min(1.0, theMinutes / MINUTES_FOR_FULL_TRAFFIC));
+    }
+
+    /**
+     * Clears every condition without updating the view: clear weather, no
+     * traffic, no active road obstacles and no blocked roads or intersections.
+     */
+    private void clearConditions() {
         mySimulator.setWeather(WeatherCondition.CLEAR);
         for (final Intersection intersection : myMap.getIntersections()) {
             mySimulator.unblockIntersection(intersection);
@@ -1235,7 +1327,21 @@ public class PlannerController {
             mySimulator.changeTraffic(road, 0.0);
             mySimulator.setTrafficIntensity(road, 0.0);
         }
-        conditionsChanged("All conditions reset to normal.");
+    }
+
+    /**
+     * Returns the intersection with the given name.
+     *
+     * @param theId the intersection name
+     * @return the matching intersection
+     * @throws IllegalArgumentException if no intersection has that name
+     */
+    private Intersection requireIntersection(final String theId) {
+        final Intersection intersection = findIntersection(theId);
+        if (intersection == null) {
+            throw new IllegalArgumentException("Unknown intersection: " + theId);
+        }
+        return intersection;
     }
 
     /**

@@ -999,6 +999,109 @@ class PlannerControllerTest {
         assertTrue(databaseController().getRouteSummaries().isEmpty());
     }
 
+    // ---------- database: loading saved runs ----------
+
+    /** Loading a run puts back its weather, blocked intersection, blocked road and traffic. */
+    @Test
+    void testLoadRunRestoresConditions() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.setWeather(WeatherCondition.RAINY);
+        controller.setIntersectionBlocked("H", true);
+        controller.setRoadBlocked(3, true);
+        controller.setTrafficDelay(0, 15);
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final int runId = controller.getLastSimulationRun().getId();
+        controller.resetConditions();
+
+        controller.loadRun(runId);
+
+        assertEquals(WeatherCondition.RAINY, controller.getWeather());
+        assertTrue(controller.findIntersection("H").isBlocked());
+        assertTrue(controller.findRoad(3).isBlocked());
+        assertEquals(15.0, controller.findRoad(0).getTrafficDelay(), 1e-9);
+        assertEquals(0.75, mySimulator.getTrafficIntensity(controller.findRoad(0)), 1e-9);
+    }
+
+    /** Loading a run clears conditions that were not part of it. */
+    @Test
+    void testLoadRunClearsOtherConditions() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final int runId = controller.getLastSimulationRun().getId();
+        controller.setWeather(WeatherCondition.SNOWY);
+        controller.setIntersectionBlocked("B", true);
+        controller.setTrafficDelay(2, 30);
+
+        controller.loadRun(runId);
+
+        assertEquals(WeatherCondition.CLEAR, controller.getWeather());
+        assertFalse(controller.findIntersection("B").isBlocked());
+        assertEquals(0.0, controller.findRoad(2).getTrafficDelay(), 1e-9);
+    }
+
+    /**
+     * Loading a run makes its saved route and run the current ones, so storing
+     * the run again finds nothing to change.
+     */
+    @Test
+    void testLoadRunSetsLastRouteAndRun() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final int routeId = controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final int runId = controller.getLastSimulationRun().getId();
+        controller.saveRoute(controller.computeRoute("A", "B").getPath());
+
+        final SimulationRun loaded = controller.loadRun(runId);
+
+        assertEquals(runId, loaded.getId());
+        assertEquals(routeId, controller.getLastRoute().getId());
+        assertEquals("0,2", controller.getLastRoute().getPathString());
+        assertEquals(runId, controller.getLastSimulationRun().getId());
+        assertEquals(PlannerController.SaveResult.NO_CHANGES, controller.storeSimulationRun());
+    }
+
+    /** Loading a run ID that was never saved fails. */
+    @Test
+    void testLoadRunUnknownId() throws IOException {
+        final PlannerController controller = databaseController();
+        assertThrows(SQLException.class, () -> controller.loadRun(999));
+    }
+
+    /** Loading a run without a ready database is an error. */
+    @Test
+    void testLoadRunWithoutDatabase() {
+        assertThrows(IllegalStateException.class, () -> myController.loadRun(1));
+    }
+
+    /**
+     * A run with a condition on an intersection that is not on the map is
+     * not loaded, and the current conditions are left as they were.
+     */
+    @Test
+    void testLoadRunUnknownLocationChangesNothing() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.setIntersectionBlocked("H", true);
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final int runId = controller.getLastSimulationRun().getId();
+
+        final MapGraph mapWithoutH = new MapGraph(new ArrayList<>(), new ArrayList<>());
+        mapWithoutH.addIntersection(new Intersection("A", 0, 0, false));
+        mapWithoutH.addIntersection(new Intersection("B", 100, 0, false));
+        mapWithoutH.addIntersection(new Intersection("C", 200, 0, false));
+        mapWithoutH.addRoad(new Road(0, "A", "B", 1.0, 30));
+        mapWithoutH.addRoad(new Road(1, "B", "A", 1.0, 30));
+        mapWithoutH.addRoad(new Road(2, "B", "C", 1.0, 30));
+        mapWithoutH.addRoad(new Road(3, "C", "B", 1.0, 30));
+        final EnvironmentSimulator simulator = new EnvironmentSimulator(mapWithoutH);
+        final PlannerController other = new PlannerController(mapWithoutH,
+                new RoutePlanner(mapWithoutH, simulator), simulator, myDatabaseUrl);
+        assertTrue(other.initializeDatabase());
+        other.setWeather(WeatherCondition.SNOWY);
+
+        assertThrows(IllegalArgumentException.class, () -> other.loadRun(runId));
+        assertEquals(WeatherCondition.SNOWY, other.getWeather());
+        assertNull(other.getLastSimulationRun());
+    }
+
     /**
      * Creates an unsaved simulation run on a route with clear weather, no
      * hazards and no conditions.
