@@ -440,3 +440,22 @@ Issues I had
    I rolled them back or deleted them.
 3. The SQLite library setting was lost when I rolled back the .iml file, so the database tests failed until I added the library again.
 4. A connection reset error stopped one pull from GitHub, so I had to try again.
+
+Week 6/ Iteration 6
+
+Anjana Virani (11 hours)
+
+What I worked on
+- Fixed the Simulation panel drop-downs so long Seattle street names fit
+  (fixed width, wider list sorted A-Z, full name as a tooltip).
+- Completed the Javadoc in the controller and view classes.
+- Merged my work with my teammates' changes and tested the app with the
+  real map. All 101 PlannerControllerTest tests pass.
+- Extra credit: a small car drives along the planned route and slows down
+  on slow roads and traffic (View > Drive Car Along Route, Ctrl+D).
+
+Issues I had
+1. Merge conflicts in PlannerController, PlannerDashboard and SimulationPanel
+   because teammates changed the same files. I combined both versions.
+2. The SQLite library got disconnected after rolling back IntelliJ settings,
+   so saving failed until I added it again.
