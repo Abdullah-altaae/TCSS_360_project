@@ -2,20 +2,45 @@ package model;
 
 import java.util.Objects;
 
+/**
+ * A condition set on the map during a simulation run: a blocked
+ * intersection, a blocked road, or a traffic delay on a road.
+ * RouteConditions are saved to the database with their simulation run.
+ *
+ * @author Felix Kiama
+ * @version 6 December 2026
+ */
 public class RouteCondition {
 
     /** The ID a RouteCondition or its simulation run has until it is saved to the database. */
     public static final int UNSAVED_ID = -1;
 
+    /** The delay a blocked road or intersection must have. */
     private static final int NO_DELAY_VALUE = 0;
 
+    /**
+     * The kinds of route condition, each with the kind of map object it
+     * applies to.
+     *
+     * @author Felix Kiama
+     * @version 6 December 2026
+     */
     public enum ConditionType {
+        /** An intersection is blocked. */
         BLOCKED_INTERSECTION("Intersection"),
+        /** A road is blocked. */
         BLOCKED_ROAD("Road"),
+        /** A road has a traffic delay. */
         TRAFFIC_DELAY("Road");
 
+        /** The kind of map object this condition type applies to. */
         private final String myLocationType;
 
+        /**
+         * Creates a condition type for the given kind of map object.
+         *
+         * @param theLocationType "Road" or "Intersection"
+         */
         ConditionType(final String theLocationType) {
             myLocationType = theLocationType;
         }
@@ -30,14 +55,19 @@ public class RouteCondition {
         }
     }
 
+    /** The ID of this RouteCondition, or UNSAVED_ID if it is not saved. */
     private final int myId;
 
+    /** The ID of the simulation run this RouteCondition belongs to, or UNSAVED_ID. */
     private final int mySimId;
 
+    /** The ID of the Intersection or Road the condition is on. */
     private final String myLocationId;
 
+    /** The type of this condition. */
     private final ConditionType myConditionType;
 
+    /** The traffic delay in minutes, or 0 for a blocked road or intersection. */
     private final double myDelay;
 
     /**
@@ -99,30 +129,69 @@ public class RouteCondition {
         myConditionType = theType;
     }
 
+    /**
+     * Returns a copy of this RouteCondition with the given IDs, for use once it
+     * has been saved.
+     *
+     * @param theId the ID of the RouteCondition
+     * @param theSimId the ID of the simulation run it belongs to
+     * @return a new RouteCondition with the same location, delay and type
+     * @throws IllegalArgumentException if either ID is not UNSAVED_ID or at least 1
+     */
     public RouteCondition withIds(final int theId, final int theSimId) {
         return new RouteCondition(theId, theSimId, myLocationId, myDelay, myConditionType);
     }
 
+    /**
+     * Returns the ID of this RouteCondition.
+     *
+     * @return the ID, or UNSAVED_ID if it is not saved
+     */
     public int getId() {
         return myId;
     }
 
+    /**
+     * Returns the ID of the simulation run this RouteCondition belongs to.
+     *
+     * @return the run's ID, or UNSAVED_ID
+     */
     public int getSimId() {
         return mySimId;
     }
 
+    /**
+     * Returns the ID of the Intersection or Road the condition is on.
+     *
+     * @return the location's ID
+     */
     public String getLocationId() {
         return myLocationId;
     }
 
+    /**
+     * Returns the type of this condition.
+     *
+     * @return the condition type
+     */
     public ConditionType getType() {
         return myConditionType;
     }
 
+    /**
+     * Returns the traffic delay of this condition.
+     *
+     * @return the delay in minutes, or 0 for a blocked road or intersection
+     */
     public double getDelay() {
         return myDelay;
     }
 
+    /**
+     * Returns whether this RouteCondition has been saved to the database.
+     *
+     * @return true if this RouteCondition has an ID
+     */
     public boolean isSaved() {
         return myId != UNSAVED_ID;
     }

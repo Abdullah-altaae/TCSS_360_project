@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 
 import model.*;
@@ -859,6 +860,174 @@ class PlannerControllerTest {
         assertEquals(first, second);
         assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM routes"), 1e-9);
         assertEquals(2.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+    }
+
+    // ---------- database: storing routes and runs ----------
+
+    /** Storing a route before one is planned is an error. */
+    @Test
+    void testStoreRouteWithoutRoute() throws IOException {
+        final PlannerController controller = databaseController();
+        assertThrows(IllegalStateException.class, controller::storeRoute);
+    }
+
+    /** Storing a route without a ready database is an error. */
+    @Test
+    void testStoreRouteWithoutDatabase() {
+        myController.setLastRoute(myController.computeRoute("A", "C"));
+        assertThrows(IllegalStateException.class, myController::storeRoute);
+    }
+
+    /** A new route is saved and gets an ID; storing it again writes nothing. */
+    @Test
+    void testStoreRouteThenNoChanges() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.setLastRoute(controller.computeRoute("A", "C"));
+        assertEquals(PlannerController.SaveResult.SAVED, controller.storeRoute());
+        assertTrue(controller.getLastRoute().isSaved());
+        assertEquals(PlannerController.SaveResult.NO_CHANGES, controller.storeRoute());
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM routes"), 1e-9);
+    }
+
+    /** The last route and run cannot be set to null. */
+    @Test
+    void testSetLastRouteAndRunRejectNull() {
+        assertThrows(NullPointerException.class, () -> myController.setLastRoute(null));
+        assertThrows(NullPointerException.class, () -> myController.setLastSimulationRun(null));
+    }
+
+    /** Storing a run before one is created is an error. */
+    @Test
+    void testStoreSimulationRunWithoutRun() throws IOException {
+        final PlannerController controller = databaseController();
+        assertThrows(IllegalStateException.class, controller::storeSimulationRun);
+    }
+
+    /** A run whose route has not been saved cannot be stored. */
+    @Test
+    void testStoreRunForUnsavedRoute() throws IOException {
+        final PlannerController controller = databaseController();
+        controller.setLastSimulationRun(newRun(controller.computeRoute("A", "C")));
+        assertThrows(IllegalStateException.class, controller::storeSimulationRun);
+    }
+
+    /** A run holding an unsaved copy of the saved last route is stored under that route. */
+    @Test
+    void testStoreRunUsesSavedLastRoute() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final Route route = controller.computeRoute("A", "C");
+        controller.setLastRoute(route);
+        controller.storeRoute();
+        controller.setLastSimulationRun(newRun(route));
+        assertEquals(PlannerController.SaveResult.SAVED, controller.storeSimulationRun());
+        final int routeId = controller.getLastRoute().getId();
+        assertEquals(routeId, controller.getLastSimulationRun().getRoute().getId());
+        assertEquals(routeId, queryNumber("SELECT route_id FROM simulation_runs"), 1e-9);
+    }
+
+    /** A saved run whose weather changed is updated, not saved a second time. */
+    @Test
+    void testStoreRunChangedWeatherIsUpdated() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final SimulationRun saved = controller.getLastSimulationRun();
+        controller.setLastSimulationRun(changedRun(saved, WeatherCondition.SNOWY,
+                saved.getHazards(), saved.getRouteConditions()));
+        assertEquals(PlannerController.SaveResult.UPDATED, controller.storeSimulationRun());
+        assertEquals("SNOWY", queryText("SELECT weather FROM simulation_runs"));
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+    }
+
+    /** A saved run with a new hazard type is updated. */
+    @Test
+    void testStoreRunNewHazardTypeIsUpdated() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final SimulationRun saved = controller.getLastSimulationRun();
+        final EnumMap<Hazard.HazardType, Integer> hazards = saved.getHazards();
+        hazards.put(Hazard.HazardType.RAIN_AND_TRAFFIC, 1);
+        controller.setLastSimulationRun(changedRun(saved, saved.getWeather(), hazards,
+                saved.getRouteConditions()));
+        assertEquals(PlannerController.SaveResult.UPDATED, controller.storeSimulationRun());
+        assertEquals("RAIN_AND_TRAFFIC", queryText("SELECT hazard_types FROM simulation_runs"));
+    }
+
+    /** A saved run whose conditions changed is updated and its conditions are replaced. */
+    @Test
+    void testStoreRunChangedConditionsIsUpdated() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.setTrafficDelay(0, 10);
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final SimulationRun saved = controller.getLastSimulationRun();
+        final List<RouteCondition> longerDelay = List.of(
+                new RouteCondition("0", 25, RouteCondition.ConditionType.TRAFFIC_DELAY));
+        controller.setLastSimulationRun(changedRun(saved, saved.getWeather(),
+                saved.getHazards(), longerDelay));
+        assertEquals(PlannerController.SaveResult.UPDATED, controller.storeSimulationRun());
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM route_conditions"), 1e-9);
+        assertEquals(25.0, queryNumber("SELECT penalty FROM route_conditions"), 1e-9);
+    }
+
+    // ---------- database: saved route and run summaries ----------
+
+    /** The summaries list each saved route with its run count, and each run of a route. */
+    @Test
+    void testRouteAndRunSummaries() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final List<Road> aToC = controller.computeRoute("A", "C").getPath();
+        final int first = controller.saveRoute(aToC);
+        controller.setWeather(WeatherCondition.RAINY);
+        controller.saveRoute(aToC);
+        final int second = controller.saveRoute(controller.computeRoute("A", "B").getPath());
+
+        final List<RouteSummary> routes = controller.getRouteSummaries();
+        assertEquals(2, routes.size());
+        assertEquals(first, routes.get(0).routeId());
+        assertEquals(2, routes.get(0).runCount());
+        assertEquals(second, routes.get(1).routeId());
+        assertEquals(1, routes.get(1).runCount());
+
+        final List<RunSummary> runs = controller.getRunSummaries(first);
+        assertEquals(2, runs.size());
+        assertEquals(WeatherCondition.CLEAR, runs.get(0).weather());
+        assertEquals(WeatherCondition.RAINY, runs.get(1).weather());
+    }
+
+    /** A new database has no saved route summaries. */
+    @Test
+    void testRouteSummariesEmpty() throws IOException, SQLException {
+        assertTrue(databaseController().getRouteSummaries().isEmpty());
+    }
+
+    /**
+     * Creates an unsaved simulation run on a route with clear weather, no
+     * hazards and no conditions.
+     *
+     * @param theRoute the route that was simulated
+     * @return the new run
+     */
+    private static SimulationRun newRun(final Route theRoute) {
+        return new SimulationRun(theRoute, 0.0, WeatherCondition.CLEAR,
+                new EnumMap<>(Hazard.HazardType.class), List.of(), 100, 0.1, 0.1);
+    }
+
+    /**
+     * Copies a run with a different weather, hazards and conditions, keeping its
+     * ID, route, traffic, rating and times.
+     *
+     * @param theRun the run to copy
+     * @param theWeather the weather of the copy
+     * @param theHazards the hazard counts of the copy
+     * @param theConditions the conditions of the copy
+     * @return the changed copy
+     */
+    private static SimulationRun changedRun(final SimulationRun theRun,
+                                            final WeatherCondition theWeather,
+                                            final EnumMap<Hazard.HazardType, Integer> theHazards,
+                                            final List<RouteCondition> theConditions) {
+        return new SimulationRun(theRun.getId(), theRun.getRoute(), theRun.getAverageTraffic(),
+                theWeather, theHazards, theConditions, theRun.getSafetyRating(),
+                theRun.getNormalTime(), theRun.getSimulatedTime());
     }
 
     // ---------- exporting route plans (CSV) ----------

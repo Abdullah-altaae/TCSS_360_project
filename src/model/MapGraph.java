@@ -98,7 +98,6 @@ public final class MapGraph {
      * adjacency map and in both endpoint intersections; a self-loop is recorded once.
      *
      * @param theRoad the road to add
-     * @return an unmodifiable view of all roads in this graph
      * @throws NullPointerException     if theRoad is null or has a null endpoint
      * @throws IllegalArgumentException if a road with the same identifier is already in
      *                                  this graph, or if either endpoint is not in this

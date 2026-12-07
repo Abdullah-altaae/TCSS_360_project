@@ -219,6 +219,14 @@ public class RouteDatabase {
         throw new SQLException("No saved simulation run has ID " + theSimId);
     }
 
+    /**
+     * Loads the saved RouteConditions of a simulation run, in the order they
+     * were saved.
+     *
+     * @param theSimId the ID of the simulation run
+     * @return the run's RouteConditions, which is empty if it has none
+     * @throws SQLException if the RouteConditions cannot be read
+     */
     public List<RouteCondition> loadRouteConditionssForSimulationRun(final int theSimId) throws SQLException {
         final String sql = "SELECT * FROM route_conditions WHERE sim_id = ? ORDER BY condition_id";
         final List<RouteCondition> conditions = new ArrayList<>();
@@ -236,6 +244,16 @@ public class RouteDatabase {
     }
 
 
+    /**
+     * Updates a saved route's start, end, path and distance.
+     *
+     * @param theRouteId the ID of the route to update
+     * @param theStartNode the name of the starting intersection
+     * @param theEndNode the name of the ending intersection
+     * @param thePath the path of the route
+     * @param theDistance the total distance of the route
+     * @throws SQLException if no route has that ID or the route cannot be updated
+     */
     public void updateRoute(final int theRouteId, final String theStartNode,
                             final String theEndNode, final String thePath,
                             final double theDistance) throws SQLException {
@@ -293,6 +311,13 @@ public class RouteDatabase {
     }
 
 
+    /**
+     * Returns a summary of each saved route that has at least one saved
+     * simulation run, ordered by route ID.
+     *
+     * @return the route summaries
+     * @throws SQLException if the routes cannot be read
+     */
     public List<RouteSummary> getRouteSummaries() throws SQLException {
         final String sql =
         """
@@ -315,6 +340,14 @@ public class RouteDatabase {
         }
     }
 
+    /**
+     * Returns a summary of each saved simulation run of a route, ordered by
+     * run ID.
+     *
+     * @param routeId the ID of the route
+     * @return the run summaries, which is empty if the route has no runs
+     * @throws SQLException if the runs cannot be read
+     */
     public List<RunSummary> getRunSummaries(final int routeId) throws SQLException {
         final String sql =
         """
@@ -529,6 +562,14 @@ public class RouteDatabase {
         return types;
     }
 
+    /**
+     * Checks that an update changed a row, which means the row existed.
+     *
+     * @param theRowCount the number of rows the update changed
+     * @param theName what was updated, used in the error message
+     * @param theId the ID that was updated, used in the error message
+     * @throws SQLException if theRowCount is 0
+     */
     private void requireOneRowChanged(final int theRowCount, final String theName,
                                       final int theId) throws SQLException {
         if (theRowCount == 0) {

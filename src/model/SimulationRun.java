@@ -4,26 +4,45 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * The result of simulating a route under the current conditions: the
+ * weather, traffic, hazards, conditions set on the map, safety rating, and
+ * the normal and simulated travel times. Runs are saved to the database with
+ * their route.
+ *
+ * @author Felix Kiama
+ * @version 6 December 2026
+ */
 public class SimulationRun {
 
+    /** The ID a simulation run has until it is saved to the database. */
     public static final int UNSAVED_ID = -1;
 
+    /** The ID of this run, or UNSAVED_ID if it is not saved. */
     private final int myId;
 
+    /** The route that was simulated. */
     private final Route myRoute;
 
+    /** The average traffic intensity of the route's roads. */
     private final double myAverageTraffic;
 
+    /** The weather during the run. */
     private final EnvironmentSimulator.WeatherCondition myWeather;
 
+    /** The number of each hazard type found on the route. */
     private final EnumMap<Hazard.HazardType, Integer> myHazards;
 
+    /** The conditions set on the map during the run. */
     private final List<RouteCondition> myRouteConditions;
 
+    /** The safety rating of the route, from 0 to 100. */
     private final int mySafetyRating;
 
+    /** The travel time with normal conditions, in hours. */
     private final double myNormalTime;
 
+    /** The travel time with simulated conditions, in hours. */
     private final double mySimulatedTime;
 
     /**
@@ -110,18 +129,38 @@ public class SimulationRun {
                 mySafetyRating, myNormalTime, mySimulatedTime);
     }
 
+    /**
+     * Returns the ID of this run.
+     *
+     * @return the ID, or UNSAVED_ID if it is not saved
+     */
     public int getId() {
         return myId;
     }
 
+    /**
+     * Returns the route that was simulated.
+     *
+     * @return the route
+     */
     public Route getRoute() {
         return myRoute;
     }
 
+    /**
+     * Returns the average traffic intensity of the route's roads.
+     *
+     * @return the average traffic intensity
+     */
     public double getAverageTraffic() {
         return myAverageTraffic;
     }
 
+    /**
+     * Returns the weather during the run.
+     *
+     * @return the weather condition
+     */
     public EnvironmentSimulator.WeatherCondition getWeather() {
         return myWeather;
     }
@@ -156,18 +195,38 @@ public class SimulationRun {
         return myRouteConditions;
     }
 
+    /**
+     * Returns the safety rating of the route.
+     *
+     * @return the rating, from 0 to 100
+     */
     public int getSafetyRating() {
         return mySafetyRating;
     }
 
+    /**
+     * Returns the travel time with normal conditions.
+     *
+     * @return the normal travel time, in hours
+     */
     public double getNormalTime() {
         return myNormalTime;
     }
 
+    /**
+     * Returns the travel time with simulated conditions.
+     *
+     * @return the simulated travel time, in hours
+     */
     public double getSimulatedTime() {
         return mySimulatedTime;
     }
 
+    /**
+     * Returns whether this run has been saved to the database.
+     *
+     * @return true if this run has an ID
+     */
     public boolean isSaved() {
         return myId != UNSAVED_ID;
     }
