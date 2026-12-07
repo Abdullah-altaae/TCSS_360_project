@@ -90,7 +90,13 @@ What I worked on:
 Week 5:
 What I worked on:
 - Created a RoadObstacle Test class that tests the functionality of RoadObstacle class. 
-- Created a SafetyChecker Test class that tests the functionality of SafetyChecker class. 
+- Created a SafetyChecker Test class that tests the functionality of SafetyChecker class.
+
+Week 6:
+What I worked on:
+- Interated road obstacle logic to PlannerController and SimulationPanel.
+- Added more tests to the SafetyChecker Test class, making sure all the methods are well covered.
+- Fixed the Weather and Traffic Intensity bug that wasn't deducting safety penalties in the safetyReport.  
 
 
 
