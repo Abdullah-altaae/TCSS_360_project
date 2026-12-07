@@ -96,7 +96,13 @@ Week 6:
 What I worked on:
 - Interated road obstacle logic to PlannerController and SimulationPanel.
 - Added more tests to the SafetyChecker Test class, making sure all the methods are well covered.
-- Fixed the Weather and Traffic Intensity bug that wasn't deducting safety penalties in the safetyReport.  
+- Fixed the Weather and Traffic Intensity bug that wasn't deducting safety penalties in the safetyReport.
+
+Issues I had: 
+- I am not very confortable with GUI and I wasn't quite familiar with the implementaion
+  in PlannerController and SimulationPanel. I spend a lot of time figuring how these classes are connecting
+  with the project and where I need to make changes. I had a bit trouble with the syntax too because I rarely
+  ever work on GUI.  
 
 
 
