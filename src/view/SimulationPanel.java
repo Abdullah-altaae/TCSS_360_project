@@ -3,15 +3,19 @@ package view;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.FontMetrics;
 import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -19,6 +23,7 @@ import javax.swing.SpinnerNumberModel;
 import controller.PlannerController;
 import model.EnvironmentSimulator.WeatherCondition;
 import model.Road;
+import model.RoadObstacle;
 
 /**
  * The simulation control panel shown on the side of the dashboard.
@@ -30,12 +35,21 @@ import model.Road;
  * </p>
  *
  * @author Anjana Virani
- * @version 7 November 2026
+ * @version 5 December 2026
  */
 public class SimulationPanel extends JPanel {
 
     /** Width of the panel in pixels. */
     private static final int PANEL_WIDTH = 250;
+
+    /** Width of the intersection, road and obstacle drop-downs, in pixels. */
+    private static final int COMBO_WIDTH = PANEL_WIDTH - 40;
+
+    /** How many entries a drop-down list shows before it scrolls. */
+    private static final int VISIBLE_ROWS = 15;
+
+    /** Extra room for the scroll bar and padding in an opened drop-down list. */
+    private static final int POPUP_PADDING = 30;
 
     /** The largest traffic delay the user can choose, in minutes. */
     private static final int MAX_TRAFFIC_MINUTES = 120;
@@ -54,6 +68,9 @@ public class SimulationPanel extends JPanel {
 
     /** Drop-down of road labels, in the same order as myRoadIds. */
     private JComboBox<String> myRoadBox;
+
+    /** Drop-down of obstacle types that can be added to a road. */
+    private JComboBox<RoadObstacle.ObstacleType> myObstacleBox;
 
     /** The road ID for each entry in myRoadBox. */
     private final List<Integer> myRoadIds = new ArrayList<>();
@@ -105,8 +122,10 @@ public class SimulationPanel extends JPanel {
      * @return the intersection section
      */
     private JPanel buildIntersectionSection() {
-        myIntersectionBox = new JComboBox<>(
-                myController.getIntersectionNames().toArray(new String[0]));
+        final List<String> names = new ArrayList<>(myController.getIntersectionNames());
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        myIntersectionBox = new WideComboBox<>(names.toArray(new String[0]));
+        fitToPanel(myIntersectionBox);
 
         final JButton block = new JButton("Block");
         block.addActionListener(theEvent -> myController.setIntersectionBlocked(
@@ -129,13 +148,18 @@ public class SimulationPanel extends JPanel {
      * @return the road section
      */
     private JPanel buildRoadSection() {
+        final List<Road> roads = new ArrayList<>(myController.getRoads());
+        roads.sort((theA, theB) -> String.CASE_INSENSITIVE_ORDER.compare(
+                roadLabel(theA), roadLabel(theB)));
         final List<String> labels = new ArrayList<>();
-        for (final Road road : myController.getRoads()) {
-            labels.add(road.getStart() + " -> " + road.getEnd());
+        for (final Road road : roads) {
+            labels.add(roadLabel(road));
             myRoadIds.add(road.getId());
         }
-        myRoadBox = new JComboBox<>(labels.toArray(new String[0]));
+        myRoadBox = new WideComboBox<>(labels.toArray(new String[0]));
+        fitToPanel(myRoadBox);
 
+        /*
         final JButton block = new JButton("Block");
         block.addActionListener(theEvent -> {
             if (hasSelectedRoad()) {
@@ -149,6 +173,26 @@ public class SimulationPanel extends JPanel {
                 myController.setRoadBlocked(selectedRoadId(), false);
             }
         });
+         */
+        myObstacleBox = new WideComboBox<>(RoadObstacle.ObstacleType.values());
+        fitToPanel(myObstacleBox);
+
+        final JButton addObstacle = new JButton("Add Obstacle");
+        addObstacle.addActionListener(theEvent -> {
+            if (hasSelectedRoad()) {
+                myController.addRoadObstacle(selectedRoadId(),
+                        (RoadObstacle.ObstacleType) myObstacleBox.getSelectedItem());
+            }
+        });
+
+        final JButton removeObstacle = new JButton("Remove Obstacle");
+        removeObstacle.addActionListener(theEvent -> {
+            if (hasSelectedRoad()) {
+                myController.removeRoadObstacle(selectedRoadId(),
+                        (RoadObstacle.ObstacleType) myObstacleBox.getSelectedItem());
+            }
+        });
+
 
         myTrafficSpinner = new JSpinner(
                 new SpinnerNumberModel(0, 0, MAX_TRAFFIC_MINUTES, TRAFFIC_STEP_MINUTES));
@@ -162,8 +206,15 @@ public class SimulationPanel extends JPanel {
         });
 
         final JPanel section = createSection("Road");
+        //section.add(row(myRoadBox));
+        //section.add(row(block, unblock));
+
         section.add(row(myRoadBox));
-        section.add(row(block, unblock));
+        section.add(row(new JLabel("Obstacle type:")));
+        section.add(row(myObstacleBox));
+        section.add(row(addObstacle));
+        section.add(row(removeObstacle));
+
         section.add(row(new JLabel("Traffic delay (min):")));
         section.add(row(myTrafficSpinner, setTraffic));
         return section;
@@ -184,6 +235,60 @@ public class SimulationPanel extends JPanel {
         });
         return reset;
     }
+
+    /**
+     * Returns the text shown for a road in the road drop-down.
+     *
+     * @param theRoad the road
+     * @return the road's start and end, for example "A -> B"
+     */
+    private static String roadLabel(final Road theRoad) {
+        return theRoad.getStart() + " -> " + theRoad.getEnd();
+    }
+
+    /**
+     * Makes a drop-down fit inside this panel even when its entries are long
+     * street names from the real map. The closed drop-down keeps a fixed
+     * width with its arrow visible, its tooltip shows the full selected name,
+     * each entry in the open list shows its full name as a tooltip, and the
+     * open list of a {@link WideComboBox} is made wide enough to show the
+     * longest entry.
+     *
+     * @param theBox the drop-down to adjust
+     */
+    private static void fitToPanel(final JComboBox<?> theBox) {
+        theBox.setPreferredSize(new Dimension(COMBO_WIDTH,
+                theBox.getPreferredSize().height));
+        theBox.setMaximumRowCount(VISIBLE_ROWS);
+        theBox.setToolTipText(String.valueOf(theBox.getSelectedItem()));
+        theBox.addActionListener(theEvent ->
+                theBox.setToolTipText(String.valueOf(theBox.getSelectedItem())));
+
+        theBox.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(final JList<?> theList,
+                                                          final Object theValue, final int theIndex,
+                                                          final boolean theSelected, final boolean theFocused) {
+                final Component cell = super.getListCellRendererComponent(
+                        theList, theValue, theIndex, theSelected, theFocused);
+                if (cell instanceof JComponent component) {
+                    component.setToolTipText(String.valueOf(theValue));
+                }
+                return cell;
+            }
+        });
+
+        if (theBox instanceof WideComboBox<?> wide) {
+            final FontMetrics metrics = theBox.getFontMetrics(theBox.getFont());
+            int widest = COMBO_WIDTH;
+            for (int i = 0; i < theBox.getItemCount(); i++) {
+                widest = Math.max(widest,
+                        metrics.stringWidth(String.valueOf(theBox.getItemAt(i))) + POPUP_PADDING);
+            }
+            wide.setPopupWidth(widest);
+        }
+    }
+
 
     /**
      * Creates an empty titled section that stacks rows from top to bottom.
@@ -240,5 +345,63 @@ public class SimulationPanel extends JPanel {
      */
     private int selectedRoadId() {
         return myRoadIds.get(myRoadBox.getSelectedIndex());
+    }
+
+    /**
+     * A drop-down whose open list can be wider than the drop-down itself, so
+     * long street names are shown in full while the closed drop-down still
+     * fits in the panel.
+     * <p>
+     * Swing sizes the open list from the drop-down's size. This class reports
+     * the wider list width only outside its own layout, so the closed
+     * drop-down keeps its normal size and only the list gets wider.
+     * </p>
+     *
+     * @param <E> the type of the entries
+     */
+    private static final class WideComboBox<E> extends JComboBox<E> {
+
+        /** The width of the open list, in pixels, or 0 to use the normal width. */
+        private int myPopupWidth;
+
+        /** True while this drop-down lays out its own parts. */
+        private boolean myLayingOut;
+
+        /**
+         * Creates a drop-down with the given entries.
+         *
+         * @param theItems the entries
+         */
+        WideComboBox(final E[] theItems) {
+            super(theItems);
+        }
+
+        /**
+         * Sets how wide the open list should be.
+         *
+         * @param theWidth the width in pixels
+         */
+        void setPopupWidth(final int theWidth) {
+            myPopupWidth = theWidth;
+        }
+
+        @Override
+        public void doLayout() {
+            try {
+                myLayingOut = true;
+                super.doLayout();
+            } finally {
+                myLayingOut = false;
+            }
+        }
+
+        @Override
+        public Dimension getSize() {
+            final Dimension size = super.getSize();
+            if (!myLayingOut && myPopupWidth > size.width) {
+                size.width = myPopupWidth;
+            }
+            return size;
+        }
     }
 }

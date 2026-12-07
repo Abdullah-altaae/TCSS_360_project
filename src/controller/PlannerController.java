@@ -475,6 +475,13 @@ public class PlannerController {
         NO_CHANGES
     }
 
+    /**
+     * Sets the route currently shown to the user, for example after a saved
+     * route is loaded, so it can be saved again or exported.
+     *
+     * @param theRoute the route now shown
+     * @throws NullPointerException if theRoute is null
+     */
     public void setLastRoute(final Route theRoute) {
         myLastRoute = Objects.requireNonNull(theRoute, "route must not be null");
     }
@@ -488,10 +495,22 @@ public class PlannerController {
         return myLastRoute;
     }
 
+    /**
+     * Sets the simulation run that matches the route currently shown, for
+     * example after a saved run is loaded.
+     *
+     * @param theRun the simulation run now shown
+     * @throws NullPointerException if theRun is null
+     */
     public void setLastSimulationRun(final SimulationRun theRun) {
         myLastSimulationRun = Objects.requireNonNull(theRun, "simulation run must not be null");
     }
 
+    /**
+     * Returns the simulation run that matches the route currently shown.
+     *
+     * @return the last simulation run, or null if there is none
+     */
     public SimulationRun getLastSimulationRun() {
         return myLastSimulationRun;
     }
@@ -559,10 +578,25 @@ public class PlannerController {
         return SaveResult.UPDATED;
     }
 
+    /**
+     * Returns a short summary of every saved route, used to fill the Load
+     * Route window.
+     *
+     * @return one summary per saved route
+     * @throws SQLException if the saved routes cannot be read
+     */
     public List<RouteSummary> getRouteSummaries() throws SQLException {
         return myDatabase.getRouteSummaries();
     }
 
+    /**
+     * Returns a short summary of every saved simulation run of one route,
+     * shown when the route is opened in the Load Route window.
+     *
+     * @param theRouteId the database ID of the saved route
+     * @return one summary per simulation run of that route
+     * @throws SQLException if the runs cannot be read
+     */
     public List<RunSummary> getRunSummaries(final int theRouteId) throws SQLException {
         return myDatabase.getRunSummaries(theRouteId);
     }
@@ -672,6 +706,14 @@ public class PlannerController {
                 "Save the route before saving its simulation run.");
     }
 
+    /**
+     * Returns whether a route differs from its saved copy in its start, end,
+     * path or distance.
+     *
+     * @param theStored the route as saved in the database
+     * @param theCurrent the route as it is now
+     * @return true if any saved value differs
+     */
     private static boolean routeChanged(final Route theStored, final Route theCurrent) {
         return !theStored.getStart().equals(theCurrent.getStart())
                 || !theStored.getEnd().equals(theCurrent.getEnd())
@@ -679,6 +721,13 @@ public class PlannerController {
                 || Double.compare(theStored.getDistance(), theCurrent.getDistance()) != 0;
     }
 
+    /**
+     * Returns whether two routes use different roads.
+     *
+     * @param theStored the route as saved in the database
+     * @param theCurrent the route as it is now
+     * @return true if the roads of the two routes differ
+     */
     private static boolean pathChanged(final Route theStored, final Route theCurrent) {
         return !theStored.getPath().equals(theCurrent.getPath());
     }
@@ -705,6 +754,15 @@ public class PlannerController {
                 || !theStored.getHazards().keySet().equals(theCurrent.getHazards().keySet());
     }
 
+    /**
+     * Returns whether a list of route conditions (obstacles and traffic)
+     * differs from its saved copy, comparing them in order.
+     *
+     * @param theStored the conditions as saved in the database
+     * @param theCurrent the conditions as they are now
+     * @return true if the lists have different sizes or any condition differs
+     * @throws NullPointerException if either list is null
+     */
     private static boolean routeConditionsChanged(final List<RouteCondition> theStored, final List<RouteCondition> theCurrent) {
         Objects.requireNonNull(theStored, "PlannerController: The stored RouteCondition conditions cannot be null.");
         Objects.requireNonNull(theCurrent, "PlannerController: The current RouteCondition conditions cannot be null.");
@@ -719,6 +777,14 @@ public class PlannerController {
         return false;
     }
 
+    /**
+     * Returns whether one route condition differs from its saved copy in its
+     * location, type or delay.
+     *
+     * @param theStored the condition as saved in the database
+     * @param theCurrent the condition as it is now
+     * @return true if any saved value differs
+     */
     private static boolean routeConditionsChanged(final RouteCondition theStored, final RouteCondition theCurrent) {
         return !theStored.getLocationId().equals(theCurrent.getLocationId())
                 || !theStored.getType().equals(theCurrent.getType())
@@ -1030,6 +1096,47 @@ public class PlannerController {
         }
         conditionsChanged("Road " + road.getStart() + " -> " + road.getEnd()
                 + (theBlocked ? " blocked." : " unblocked."));
+    }
+
+    /**
+     * Allows you to add obstacles to a road.
+     *
+     * @param theRoadId the ID of the road
+     * @param theType the type of obstacle
+     * @throws IllegalArgumentException if no road has that ID
+     * @throws NullPointerException if the obstacle type is null
+     */
+    public void addRoadObstacle(int theRoadId, RoadObstacle.ObstacleType theType) {
+        final Road road = requireRoad(theRoadId);
+        final RoadObstacle obstacle = new RoadObstacle(road, theType);
+        mySimulator.addRoadObstacle(obstacle);
+
+        conditionsChanged("Added " + theType + " obstacle to road " + road.getStart() + " -> " +
+                road.getEnd() + ".");
+    }
+
+    /**
+     * Removes an active obstacles from a road.
+     *
+     * @param theRoadId the ID of the road
+     * @param theType the type of obstacle
+     * @throws IllegalArgumentException if no road has that ID
+     */
+    public void removeRoadObstacle(int theRoadId, RoadObstacle.ObstacleType theType) {
+        final Road road = requireRoad(theRoadId);
+        final List<RoadObstacle> obstacles = mySimulator.getRoadObstacles();
+
+        for (RoadObstacle obstacle : obstacles) {
+            if (obstacle.getRoad().equals(road) && obstacle.getObstacleType() == theType
+                    && obstacle.isActive()) {
+                mySimulator.removeRoadObstacle(obstacle);
+                conditionsChanged("Removed " + theType + " obstacle from road "
+                        + road.getStart() + " -> " + road.getEnd() + ".");
+                return;
+            }
+        }
+        conditionsChanged("No active " + theType + " obstacle found on road "
+                + road.getStart() + " -> " + road.getEnd() + ".");
     }
 
     /**

@@ -3,14 +3,20 @@ package view;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Path2D;
 import java.io.File;
 import java.sql.SQLException;
 import java.util.*;
@@ -26,7 +32,6 @@ import javax.swing.tree.TreeSelectionModel;
 import controller.PlannerController;
 import controller.PlannerController.SafetyReport;
 import model.*;
-
 /**
  * The main window of the Self-Driving Car Route Planner (the view in MVC).
  * <p>
@@ -68,6 +73,9 @@ public class PlannerDashboard extends JFrame {
 
     /** Text of the placeholder row shown under a route until its runs are loaded. */
     private static final String LOADING = "Loading...";
+
+    /** Sets how wide the Start and End drop-downs are. */
+    private static final String COMBO_WIDTH_TEXT = "5th Avenue South & South Jackson St";
 
     /** The city map displayed by this dashboard. */
     private final MapGraph map;
@@ -113,6 +121,8 @@ public class PlannerDashboard extends JFrame {
 
         setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
         setLocationRelativeTo(null);
+        // Open full screen so the map has as much room as possible.
+        setExtendedState(JFrame.MAXIMIZED_BOTH);
     }
 
     /**
@@ -232,6 +242,12 @@ public class PlannerDashboard extends JFrame {
     // Load/Delete Menu Creation and EventHandling
     // ------------------------------------------------------------------
 
+    /**
+     * Opens the Load Routes window (File &gt; Load Route), which lists every
+     * saved route and, under each one, its simulation runs.
+     *
+     * @throws SQLException if the saved routes cannot be read
+     */
     private void showSavedRoutesDialog() throws SQLException {
         final JDialog loadMenu = new JDialog(this, "Load Routes", true);
         final JTree tree = buildTreeModel();
@@ -244,6 +260,14 @@ public class PlannerDashboard extends JFrame {
         loadMenu.setVisible(true);
     }
 
+    /**
+     * Builds the tree of saved routes for the Load Routes window. Each route
+     * is a branch; its simulation runs are read from the database only when
+     * the branch is opened, so the window opens quickly.
+     *
+     * @return the tree of saved routes
+     * @throws SQLException if the saved routes cannot be read
+     */
     private JTree buildTreeModel() throws SQLException {
         final List<RouteSummary> summaries = controller.getRouteSummaries();
         final DefaultMutableTreeNode invisibleRoot = new DefaultMutableTreeNode("HiddenRoot");
@@ -469,6 +493,9 @@ public class PlannerDashboard extends JFrame {
 
         startBox = new JComboBox<>(idArray);
         endBox = new JComboBox<>(idArray);
+        // Long street names would make the boxes too wide for the row.
+        startBox.setPrototypeDisplayValue(COMBO_WIDTH_TEXT);
+        endBox.setPrototypeDisplayValue(COMBO_WIDTH_TEXT);
         if (idArray.length > 1) {
             endBox.setSelectedIndex(idArray.length - 1);
         }
@@ -536,7 +563,7 @@ public class PlannerDashboard extends JFrame {
 
         for (final Road road : theRoute) {
             totalDistance += road.getDistance();
-            sb.append(String.format("  %s -> %s  %.1f mi @ %.0f mph%s%s%n",
+            sb.append(String.format("  %s -> %s  %.2f mi @ %.0f mph%s%s%n",
                     road.getStart(), road.getEnd(), road.getDistance(),
                     road.getSpeedLimit(),
                     road.getTrafficDelay() > 0
@@ -545,7 +572,7 @@ public class PlannerDashboard extends JFrame {
                             : "",
                     road.isBlocked() ? "  (BLOCKED)" : ""));
         }
-        sb.append(String.format("Total: %.1f mi%n", totalDistance));
+        sb.append(String.format("Total: %.2f mi%n", totalDistance));
         final double normal = controller.getNormalTime(theRoute) * MINUTES_PER_HOUR;
         final double simulated = controller.getSimulatedTime(theRoute) * MINUTES_PER_HOUR;
         sb.append(String.format("Normal conditions: %.1f min | current conditions: "
@@ -671,6 +698,57 @@ public class PlannerDashboard extends JFrame {
         /** Diameter of the orange ring around a hazard intersection, in pixels. */
         private static final int RING_SIZE = 30;
 
+        /** Height of the white strip behind the legend, in pixels. */
+        private static final int LEGEND_STRIP_HEIGHT = 20;
+
+        /** How much one click of the mouse wheel zooms. */
+        private static final double ZOOM_STEP = 1.2;
+
+        /** The smallest zoom: the whole map. */
+        private static final double MIN_ZOOM = 1.0;
+
+        /** The largest zoom. */
+        private static final double MAX_ZOOM = 20.0;
+
+        /** Maps with more intersections than this only label the route's ends. */
+        private static final int LABEL_ALL_LIMIT = 30;
+
+        /** Diameter of an intersection dot on a big map, in pixels. */
+        private static final int SMALL_NODE_SIZE = 5;
+
+        /** Diameter of a hazard ring on a big map, in pixels. */
+        private static final int SMALL_RING_SIZE = 14;
+
+        /** Pixels per map coordinate, worked out each time the map is drawn. */
+        private double myScale = 1.0;
+
+        /** Pixel position of map x = 0, so the map is centered. */
+        private int myOffsetX = PAD;
+
+        /** Pixel position of map y = 0, so the map is centered. */
+        private int myOffsetY = PAD;
+
+        /** How far the user has zoomed in; 1 shows the whole map. */
+        private double myZoom = 1.0;
+
+        /** How far the user has dragged the map sideways, in pixels. */
+        private double myPanX;
+
+        /** How far the user has dragged the map up or down, in pixels. */
+        private double myPanY;
+
+        /** The scale that fits the whole map in the panel, from the last drawing. */
+        private double myFitScale = 1.0;
+
+        /** The largest x map coordinate, from the last drawing. */
+        private int myMaxX = 1;
+
+        /** The largest y map coordinate, from the last drawing. */
+        private int myMaxY = 1;
+
+        /** Where the mouse was during a drag, or null when not dragging. */
+        private Point myDragStart;
+
         /** Color used for the highlighted route. */
         private static final Color ROUTE_COLOR = new Color(30, 110, 230);
 
@@ -692,6 +770,7 @@ public class PlannerDashboard extends JFrame {
             setBackground(Color.WHITE);
             setPreferredSize(new Dimension(800, 400));
             setBorder(BorderFactory.createTitledBorder("Map"));
+            addZoomAndPan();
         }
 
         /**
@@ -722,9 +801,13 @@ public class PlannerDashboard extends JFrame {
         @Override
         protected void paintComponent(final Graphics theGraphics) {
             super.paintComponent(theGraphics);
-            final Graphics2D g2 = (Graphics2D) theGraphics;
+            final Graphics2D g2 = (Graphics2D) theGraphics.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                     RenderingHints.VALUE_ANTIALIAS_ON);
+            // Keep a zoomed-in map inside the panel's border.
+            final Insets insets = getInsets();
+            g2.clipRect(insets.left, insets.top, getWidth() - insets.left - insets.right,
+                    getHeight() - insets.top - insets.bottom);
 
             int maxX = 1;
             int maxY = 1;
@@ -732,58 +815,163 @@ public class PlannerDashboard extends JFrame {
                 maxX = Math.max(maxX, i.getX());
                 maxY = Math.max(maxY, i.getY());
             }
-            final double scale = Math.min((getWidth() - 2.0 * PAD) / maxX,
+            myMaxX = maxX;
+            myMaxY = maxY;
+            myFitScale = Math.min((getWidth() - 2.0 * PAD) / maxX,
                     (getHeight() - 2.0 * PAD) / maxY);
+            myScale = myFitScale * myZoom;
+            // Center the map in the panel, then move it by the user's drag.
+            myOffsetX = (int) Math.round(centerOffset(getWidth(), maxX) + myPanX);
+            myOffsetY = (int) Math.round(centerOffset(getHeight(), maxY) + myPanY);
+
+            final boolean big = map.getIntersections().size() > LABEL_ALL_LIMIT;
+            final float roadWidth = big ? 1.5f : 3f;
+            final float routeWidth = big ? 4f : 6f;
+            final int nodeSize = big ? SMALL_NODE_SIZE : NODE_SIZE;
+            final int ringSize = big ? SMALL_RING_SIZE : RING_SIZE;
 
             // All roads in thin gray (red if blocked), then the route in thick
             // blue on top so two-way roads don't cover the highlight.
-            g2.setStroke(new BasicStroke(3));
+            g2.setStroke(new BasicStroke(roadWidth, BasicStroke.CAP_ROUND,
+                    BasicStroke.JOIN_ROUND));
             for (final Road road : map.getRoads()) {
                 g2.setColor(road.isBlocked() ? Color.RED : Color.LIGHT_GRAY);
-                drawRoad(g2, road, scale);
+                drawRoad(g2, road);
             }
             // Safer alternative route: dashed green, under the main route.
             g2.setColor(SAFE_COLOR);
-            g2.setStroke(new BasicStroke(4, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
-                    10f, new float[] {12f, 8f}, 0f));
+            g2.setStroke(new BasicStroke(routeWidth - 2, BasicStroke.CAP_BUTT,
+                    BasicStroke.JOIN_ROUND, 10f, new float[] {12f, 8f}, 0f));
             for (final Road road : myAlternative) {
-                drawRoad(g2, road, scale);
+                drawRoad(g2, road);
             }
 
             g2.setColor(ROUTE_COLOR);
-            g2.setStroke(new BasicStroke(6));
+            g2.setStroke(new BasicStroke(routeWidth, BasicStroke.CAP_ROUND,
+                    BasicStroke.JOIN_ROUND));
             for (final Road road : myRoute) {
-                drawRoad(g2, road, scale);
+                drawRoad(g2, road);
             }
 
             // Hazard roads: orange on top of the route.
             g2.setColor(HAZARD_COLOR);
-            g2.setStroke(new BasicStroke(6));
             for (final Road road : myRoute) {
                 if (myHazardRoadIds.contains(road.getId())) {
-                    drawRoad(g2, road, scale);
+                    drawRoad(g2, road);
                 }
             }
 
-            // Intersections: dark circles, red if blocked, with ID labels.
-            // Hazard intersections get an orange ring.
+            // The route's start and end, which are always labeled.
+            final Set<String> routeEnds = new HashSet<>();
+            if (!myRoute.isEmpty()) {
+                routeEnds.add(myRoute.get(0).getStart());
+                routeEnds.add(myRoute.get(myRoute.size() - 1).getEnd());
+            }
+
+            // Intersections: dark circles, red if blocked. Hazard intersections
+            // get an orange ring.
             g2.setFont(getFont().deriveFont(Font.BOLD, 13f));
             for (final Intersection i : map.getIntersections()) {
-                final int px = toPx(i.getX(), scale);
-                final int py = toPx(i.getY(), scale);
+                final int px = toPxX(i.getX());
+                final int py = toPxY(i.getY());
                 if (myHazardIntersections.contains(i.getId())) {
                     g2.setColor(HAZARD_COLOR);
-                    g2.setStroke(new BasicStroke(4));
-                    g2.drawOval(px - RING_SIZE / 2, py - RING_SIZE / 2, RING_SIZE, RING_SIZE);
+                    g2.setStroke(new BasicStroke(big ? 2 : 4));
+                    g2.drawOval(px - ringSize / 2, py - ringSize / 2, ringSize, ringSize);
                 }
+                final int size = routeEnds.contains(i.getId()) ? NODE_SIZE : nodeSize;
                 g2.setStroke(new BasicStroke(1));
                 g2.setColor(i.isBlocked() ? Color.RED : Color.DARK_GRAY);
-                g2.fillOval(px - NODE_SIZE / 2, py - NODE_SIZE / 2, NODE_SIZE, NODE_SIZE);
-                g2.setColor(Color.BLACK);
-                g2.drawString(i.getId(), px + NODE_SIZE / 2 + 2, py - NODE_SIZE / 2);
+                g2.fillOval(px - size / 2, py - size / 2, size, size);
+                if (!big || routeEnds.contains(i.getId())) {
+                    g2.setColor(Color.BLACK);
+                    g2.drawString(i.getId(), px + size / 2 + 2, py - size / 2);
+                }
             }
 
             drawLegend(g2);
+            drawZoomHint(g2);
+            g2.dispose();
+        }
+
+        /**
+         * Lets the user zoom with the mouse wheel (toward the mouse pointer),
+         * move the map by dragging it, and double-click to see the whole map.
+         */
+        private void addZoomAndPan() {
+            addMouseWheelListener(theEvent -> {
+                final double factor = Math.pow(ZOOM_STEP, -theEvent.getPreciseWheelRotation());
+                final double newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, myZoom * factor));
+                // Keep the map point under the mouse in the same place.
+                final double ratio = newZoom / myZoom;
+                final double newOffsetX = theEvent.getX() - (theEvent.getX() - myOffsetX) * ratio;
+                final double newOffsetY = theEvent.getY() - (theEvent.getY() - myOffsetY) * ratio;
+                myZoom = newZoom;
+                myScale = myFitScale * myZoom;
+                myPanX = newOffsetX - centerOffset(getWidth(), myMaxX);
+                myPanY = newOffsetY - centerOffset(getHeight(), myMaxY);
+                repaint();
+            });
+            final MouseAdapter drag = new MouseAdapter() {
+                @Override
+                public void mousePressed(final MouseEvent theEvent) {
+                    myDragStart = theEvent.getPoint();
+                    setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+                }
+
+                @Override
+                public void mouseDragged(final MouseEvent theEvent) {
+                    if (myDragStart != null) {
+                        myPanX += theEvent.getX() - myDragStart.x;
+                        myPanY += theEvent.getY() - myDragStart.y;
+                        myDragStart = theEvent.getPoint();
+                        repaint();
+                    }
+                }
+
+                @Override
+                public void mouseReleased(final MouseEvent theEvent) {
+                    myDragStart = null;
+                    setCursor(Cursor.getDefaultCursor());
+                }
+
+                @Override
+                public void mouseClicked(final MouseEvent theEvent) {
+                    if (theEvent.getClickCount() == 2) {
+                        myZoom = 1.0;
+                        myPanX = 0;
+                        myPanY = 0;
+                        repaint();
+                    }
+                }
+            };
+            addMouseListener(drag);
+            addMouseMotionListener(drag);
+        }
+
+        /**
+         * Returns the pixel position of map coordinate 0 that centers the map
+         * along one direction at the current scale.
+         *
+         * @param thePanelSize the panel's width or height, in pixels
+         * @param theMapSize the largest map coordinate in that direction
+         * @return the centering offset, in pixels
+         */
+        private double centerOffset(final int thePanelSize, final int theMapSize) {
+            return (thePanelSize - theMapSize * myScale) / 2;
+        }
+
+        /**
+         * Draws a short reminder of the zoom controls in the bottom-right corner.
+         *
+         * @param theG2 the graphics context
+         */
+        private void drawZoomHint(final Graphics2D theG2) {
+            final String hint = "Scroll to zoom, drag to move, double-click to reset";
+            theG2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
+            theG2.setColor(Color.GRAY);
+            theG2.drawString(hint, getWidth() - theG2.getFontMetrics().stringWidth(hint) - PAD / 2,
+                    getHeight() - PAD / 3);
         }
 
         /**
@@ -797,6 +985,11 @@ public class PlannerDashboard extends JFrame {
             theG2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
             int x = PAD / 2;
             final int y = getHeight() - PAD / 3;
+            // A white strip so a zoomed-in map does not run under the text.
+            final Insets insets = getInsets();
+            theG2.setColor(Color.WHITE);
+            theG2.fillRect(insets.left, y - LEGEND_STRIP_HEIGHT + 4,
+                    getWidth() - insets.left - insets.right, LEGEND_STRIP_HEIGHT);
             for (int i = 0; i < labels.length; i++) {
                 theG2.setColor(colors[i]);
                 theG2.fillRect(x, y - 9, 14, 8);
@@ -807,32 +1000,51 @@ public class PlannerDashboard extends JFrame {
         }
 
         /**
-         * Draws one road as a straight line using the current color and stroke.
-         * Roads whose intersections can't be found are skipped.
+         * Draws one road using the current color and stroke. A road with a
+         * shape (from an OpenStreetMap file) is drawn along its real curve;
+         * any other road is a straight line between its intersections. Roads
+         * whose intersections can't be found are skipped.
          *
          * @param theG2 the graphics context
          * @param theRoad the road to draw
-         * @param theScale the scale factor
          */
-        private void drawRoad(final Graphics2D theG2, final Road theRoad,
-                              final double theScale) {
+        private void drawRoad(final Graphics2D theG2, final Road theRoad) {
+            final List<int[]> shape = theRoad.getShape();
+            if (shape.size() >= 2) {
+                final Path2D.Double line = new Path2D.Double();
+                line.moveTo(toPxX(shape.get(0)[0]), toPxY(shape.get(0)[1]));
+                for (int i = 1; i < shape.size(); i++) {
+                    line.lineTo(toPxX(shape.get(i)[0]), toPxY(shape.get(i)[1]));
+                }
+                theG2.draw(line);
+                return;
+            }
             final Intersection start = controller.findIntersection(theRoad.getStart());
             final Intersection end = controller.findIntersection(theRoad.getEnd());
             if (start != null && end != null) {
-                theG2.drawLine(toPx(start.getX(), theScale), toPx(start.getY(), theScale),
-                        toPx(end.getX(), theScale), toPx(end.getY(), theScale));
+                theG2.drawLine(toPxX(start.getX()), toPxY(start.getY()),
+                        toPxX(end.getX()), toPxY(end.getY()));
             }
         }
 
         /**
-         * Converts a map coordinate to a pixel position on this panel.
+         * Converts a horizontal map coordinate to a pixel position on this panel.
          *
          * @param theCoord the map coordinate
-         * @param theScale the scale factor
          * @return the pixel position
          */
-        private int toPx(final int theCoord, final double theScale) {
-            return PAD + (int) Math.round(theCoord * theScale);
+        private int toPxX(final int theCoord) {
+            return myOffsetX + (int) Math.round(theCoord * myScale);
+        }
+
+        /**
+         * Converts a vertical map coordinate to a pixel position on this panel.
+         *
+         * @param theCoord the map coordinate
+         * @return the pixel position
+         */
+        private int toPxY(final int theCoord) {
+            return myOffsetY + (int) Math.round(theCoord * myScale);
         }
     }
 }
