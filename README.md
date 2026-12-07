@@ -443,7 +443,7 @@ Issues I had
 
 Week 6/ Iteration 6
 
-Anjana Virani (11 hours)
+Anjana Virani (13 hours)
 
 What I worked on
 - Fixed the Simulation panel drop-downs so long Seattle street names fit
