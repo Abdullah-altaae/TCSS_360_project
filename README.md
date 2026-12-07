@@ -13,7 +13,8 @@ WHO OWNS WHICH CLASSES (from the @author tags)
 - Abdullah Altaae: Road, RoutePlanner, RoadTest, RoutePlannerTest
 - Allia Hussain: EnvironmentSimulator, SafetyChecker, SafetyRating
 - Anjana Virani: CarPlannerApp, PlannerDashboard
-- Felix Kiama: Intersection, MapGraph
+- Felix Kiama: RouteDatabase, RouteCondition, Hazard, SimulationRun,
+  Route, MapGraph, Intersection, RouteSummary, RunSummary
 
 Anjana Virani
 
@@ -263,6 +264,42 @@ ISSUES I HAD
    was a big part of the week: which data belonged with the user's
    conditions and which with the safety results, which old methods to
    remove, and how to keep each class's job clear as the design changed.
+
+Week 6/Iteration 6
+
+WHAT I WORKED ON
+- Selection highlighting (controller/view): the road and intersection
+  picked in the Simulation panel's drop-downs are now shown on the map.
+  A selected intersection gets a purple ring and its name, and a
+  selected road gets a purple outline that keeps its normal color
+  showing. The drop-downs start empty, and the selection goes from
+  SimulationPanel through PlannerController, which checks it and sends
+  only the name or road ID to the map, following our MVC design. Added
+  "Selected" to the legend and Help, and Block and Unblock now do
+  nothing when no intersection is selected.
+- Tests: wrote new test classes for RouteDatabase, MapGraph,
+  Intersection, Route, SimulationRun and Hazard, and added to
+  RouteConditionTest (76 new tests), covering input checks, database
+  saving, loading, updating and deleting, and bad or missing data. Also
+  added PlannerController tests for selection, saving and loading (314
+  tests passing).
+- Javadoc: added missing Javadoc to every class, field, constant and
+  method in my seven classes and to the RouteConditionTest tests, and
+  removed a wrong @return tag from MapGraph's addRoad.
+- Load Route (controller/view): re-added loading a saved run. It puts
+  the run's weather, blocked intersections and roads, and traffic delays
+  back on the map, then shows its route, safety report and weather.
+
+ISSUES I HAD
+1. Connecting the map display to the road and intersection selected in
+   the Simulation panel. The panel only knew the controller, the map
+   drawing class is private in PlannerDashboard, and the drop-downs did
+   nothing until a button was clicked, so I added a path through the
+   controller.
+2. The logic for loading saved routes was overwritten before it was
+   committed, so the Load Route menu only showed "not finished yet". I
+   re-added it to fit the current code, such as road obstacles and
+   resetting conditions.
 
 
    
