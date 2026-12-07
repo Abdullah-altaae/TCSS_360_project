@@ -29,7 +29,8 @@ import model.RoadObstacle;
  * The simulation control panel shown on the side of the dashboard.
  * <p>
  * It lets the user change the weather, block or unblock intersections and
- * roads, set traffic delays and reset everything back to normal. Every
+ * roads, set traffic delays and reset everything back to normal. Choosing
+ * an intersection or road in a drop-down highlights it on the map. Every
  * action is passed to the {@link PlannerController}; this panel does not
  * change the model itself.
  * </p>
@@ -126,14 +127,25 @@ public class SimulationPanel extends JPanel {
         names.sort(String.CASE_INSENSITIVE_ORDER);
         myIntersectionBox = new WideComboBox<>(names.toArray(new String[0]));
         fitToPanel(myIntersectionBox);
+        myIntersectionBox.setSelectedIndex(-1);
+        myIntersectionBox.addActionListener(theEvent -> myController.selectIntersection(
+                (String) myIntersectionBox.getSelectedItem()));
 
         final JButton block = new JButton("Block");
-        block.addActionListener(theEvent -> myController.setIntersectionBlocked(
-                (String) myIntersectionBox.getSelectedItem(), true));
+        block.addActionListener(theEvent -> {
+            if (hasSelectedIntersection()) {
+                myController.setIntersectionBlocked(
+                        (String) myIntersectionBox.getSelectedItem(), true);
+            }
+        });
 
         final JButton unblock = new JButton("Unblock");
-        unblock.addActionListener(theEvent -> myController.setIntersectionBlocked(
-                (String) myIntersectionBox.getSelectedItem(), false));
+        unblock.addActionListener(theEvent -> {
+            if (hasSelectedIntersection()) {
+                myController.setIntersectionBlocked(
+                        (String) myIntersectionBox.getSelectedItem(), false);
+            }
+        });
 
         final JPanel section = createSection("Intersection");
         section.add(row(myIntersectionBox));
@@ -142,7 +154,7 @@ public class SimulationPanel extends JPanel {
     }
 
     /**
-     * Builds the road section with a drop-down of roads, Block and Unblock
+     * Builds the road section with a drop-down of roads, obstacle add and remove
      * buttons, and a traffic delay setting.
      *
      * @return the road section
@@ -158,22 +170,10 @@ public class SimulationPanel extends JPanel {
         }
         myRoadBox = new WideComboBox<>(labels.toArray(new String[0]));
         fitToPanel(myRoadBox);
+        myRoadBox.setSelectedIndex(-1);
+        myRoadBox.addActionListener(theEvent -> myController.selectRoad(
+                hasSelectedRoad() ? selectedRoadId() : null));
 
-        /*
-        final JButton block = new JButton("Block");
-        block.addActionListener(theEvent -> {
-            if (hasSelectedRoad()) {
-                myController.setRoadBlocked(selectedRoadId(), true);
-            }
-        });
-
-        final JButton unblock = new JButton("Unblock");
-        unblock.addActionListener(theEvent -> {
-            if (hasSelectedRoad()) {
-                myController.setRoadBlocked(selectedRoadId(), false);
-            }
-        });
-         */
         myObstacleBox = new WideComboBox<>(RoadObstacle.ObstacleType.values());
         fitToPanel(myObstacleBox);
 
@@ -193,7 +193,6 @@ public class SimulationPanel extends JPanel {
             }
         });
 
-
         myTrafficSpinner = new JSpinner(
                 new SpinnerNumberModel(0, 0, MAX_TRAFFIC_MINUTES, TRAFFIC_STEP_MINUTES));
 
@@ -206,8 +205,6 @@ public class SimulationPanel extends JPanel {
         });
 
         final JPanel section = createSection("Road");
-        //section.add(row(myRoadBox));
-        //section.add(row(block, unblock));
 
         section.add(row(myRoadBox));
         section.add(row(new JLabel("Obstacle type:")));
@@ -247,6 +244,17 @@ public class SimulationPanel extends JPanel {
     }
 
     /**
+     * Returns the text of a drop-down's selected entry, for its tooltip.
+     *
+     * @param theBox the drop-down
+     * @return the selected entry's text, or null if nothing is selected
+     */
+    private static String selectedText(final JComboBox<?> theBox) {
+        final Object selected = theBox.getSelectedItem();
+        return selected == null ? null : selected.toString();
+    }
+
+    /**
      * Makes a drop-down fit inside this panel even when its entries are long
      * street names from the real map. The closed drop-down keeps a fixed
      * width with its arrow visible, its tooltip shows the full selected name,
@@ -260,9 +268,8 @@ public class SimulationPanel extends JPanel {
         theBox.setPreferredSize(new Dimension(COMBO_WIDTH,
                 theBox.getPreferredSize().height));
         theBox.setMaximumRowCount(VISIBLE_ROWS);
-        theBox.setToolTipText(String.valueOf(theBox.getSelectedItem()));
-        theBox.addActionListener(theEvent ->
-                theBox.setToolTipText(String.valueOf(theBox.getSelectedItem())));
+        theBox.setToolTipText(selectedText(theBox));
+        theBox.addActionListener(theEvent -> theBox.setToolTipText(selectedText(theBox)));
 
         theBox.setRenderer(new DefaultListCellRenderer() {
             @Override
@@ -327,6 +334,15 @@ public class SimulationPanel extends JPanel {
             row.add(component);
         }
         return row;
+    }
+
+    /**
+     * Returns whether an intersection is selected in the intersection drop-down.
+     *
+     * @return true if an intersection is selected
+     */
+    private boolean hasSelectedIntersection() {
+        return myIntersectionBox.getSelectedIndex() >= 0;
     }
 
     /**

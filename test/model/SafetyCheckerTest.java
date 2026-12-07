@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -133,6 +134,57 @@ public class SafetyCheckerTest {
     }
 
     /**
+     * Tests that safety rating doesn't go below zero.
+     */
+    @Test void testSafetyRatingDoesNotGoBelowZero() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+        Intersection intersectionC = new Intersection("C", 10, 10, false);
+        Intersection intersectionD = new Intersection("D", 20, 10, false);
+        Intersection intersectionE = new Intersection("E", 20, 20, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        Road road2 = new Road(2, "B", "C", 10.0, 60.0);
+        Road road3 = new Road(3, "C", "D", 10.0, 60.0);
+        Road road4 = new Road(4, "D", "E", 10.0, 60.0);
+
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+        intersections.add(intersectionC);
+        intersections.add(intersectionD);
+        intersections.add(intersectionE);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+        roads.add(road2);
+        roads.add(road3);
+        roads.add(road4);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        mySimulator.setTrafficIntensity(road, 0.7);
+        mySimulator.setTrafficIntensity(road2, 0.7);
+        mySimulator.setTrafficIntensity(road3, 0.7);
+        mySimulator.setTrafficIntensity(road4, 0.7);
+
+        List<Road> route = new ArrayList<>();
+        route.add(road);
+        route.add(road2);
+        route.add(road3);
+        route.add(road4);
+
+        int result = mySafetyChecker.calculateSafetyRating(route);
+
+        assertEquals(0, result);
+    }
+
+
+    /**
      * Tests that an empty list is returned when there is not blocked roads.
      */
     @Test void testFindBlockedRoadsEmptyList() {
@@ -216,7 +268,7 @@ public class SafetyCheckerTest {
     }
 
     /**
-     * Tests that rainy weather and heavy traffic are
+     * Tests that rainy weather and traffic intensity of at least 0.5 are
      * considered a hazard and are added to the hazard list.
      */
     @Test void testFindHazardsRainAndTraffic() {
@@ -236,6 +288,51 @@ public class SafetyCheckerTest {
             }
         }
         assertTrue(rainHazard);
+    }
+
+    /**
+     * Tests that rainy weather and heavy traffic are not
+     * considered a RAIN_AND_TRAFFIC hazard when the traffic intensity is 0.49.
+     */
+    @Test void testFindHazardsRainAndTrafficBelowThreshold() {
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.RAINY);
+        mySimulator.setTrafficIntensity(myRoad, 0.49);
+
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean rainHazard = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.RAIN_AND_TRAFFIC) {
+                rainHazard = true;
+            }
+        }
+        assertFalse(rainHazard);
+    }
+
+    /**
+     * Tests that a 0.69 traffic intensity is not considered HEAVY_TRAFFIC hazard.
+     */
+    @Test void testFindHazardsHeavyTrafficBelowThreshold() {
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.CLEAR);
+        mySimulator.setTrafficIntensity(myRoad, 0.69);
+
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean heavyTrafficHazard = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.HEAVY_TRAFFIC) {
+                heavyTrafficHazard = true;
+            }
+        }
+        assertFalse(heavyTrafficHazard);
     }
 
     /**
@@ -412,6 +509,10 @@ public class SafetyCheckerTest {
         assertEquals("B", routeIntersections.get(1).getName());
     }
 
+    /**
+     * Tests that getRouteConditions identifies a blocked
+     * intersection and returns its intersection ID.
+     */
     @Test void testGetRouteConditionsBlockedIntersection() {
         Intersection intersectionA = new Intersection("A", 0, 0, false);
         Intersection intersectionB = new Intersection("B", 10, 0, true);
@@ -447,5 +548,162 @@ public class SafetyCheckerTest {
 
         assertEquals("B", blockedIntersectionId);
     }
+
+    /**
+     * Tests that getRouteConditions identifies a blocked
+     * roads and returns its roads ID.
+     */
+    @Test void testGetRouteConditionsBlockedRoad() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        road.setBlocked(true);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<RouteCondition> conditions = mySafetyChecker.getRouteConditions();
+        boolean blockedRoad = false;
+
+        String blockedRoadId = "";
+
+        for (RouteCondition condition : conditions) {
+            if (condition.getType() == RouteCondition.ConditionType.BLOCKED_ROAD) {
+                blockedRoad = true;
+                blockedRoadId = condition.getLocationId();
+            }
+        }
+        assertTrue(blockedRoad);
+
+        assertEquals("1", blockedRoadId);
+    }
+
+    /**
+     * Tests that getRouteConditions identifies traffic
+     * delays and returns the affected road's ID.
+     */
+    @Test void testGetRouteConditionsTrafficDelay() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        road.setTrafficDelay(5.0);
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        List<RouteCondition> conditions = mySafetyChecker.getRouteConditions();
+        boolean trafficDelay = false;
+
+        String trafficDelayRoadId = "";
+
+        for (RouteCondition condition : conditions) {
+            if (condition.getType() == RouteCondition.ConditionType.TRAFFIC_DELAY) {
+                trafficDelay = true;
+                trafficDelayRoadId = condition.getLocationId();
+                assertEquals(5.0, condition.getDelay(), 0.001);
+            }
+        }
+        assertTrue(trafficDelay);
+
+        assertEquals("1", trafficDelayRoadId);
+    }
+
+
+
+    /**
+     * Tests that hazardCounts correctly counts multiple
+     * heavy traffic hazards along a route.
+     */
+    @Test
+    void testHazardCountsRepeatedHeavyTraffic() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+        Intersection intersectionC = new Intersection("C", 20, 0, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        Road road2 = new Road(2, "B", "C", 10.0, 60.0);
+
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+        intersections.add(intersectionC);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+        roads.add(road2);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        mySimulator.setTrafficIntensity(road, 0.7);
+        mySimulator.setTrafficIntensity(road2, 0.7);
+
+        Route testRoute = new Route("A", "C", roads);
+
+        EnumMap<Hazard.HazardType, Integer> counts = mySafetyChecker.hazardCounts(testRoute);
+
+        assertEquals(2, counts.get(Hazard.HazardType.HEAVY_TRAFFIC));
+    }
+
+    /**
+     * Tests that hazardCounts correctly counts multiple
+     * different types of hazards along a route.
+     */
+    @Test
+    void testHazardCountsMultipleHazardTypes() {
+        Intersection intersectionA = new Intersection("A", 0, 0, false);
+        Intersection intersectionB = new Intersection("B", 10, 0, false);
+        Intersection intersectionC = new Intersection("C", 10, 10, false);
+
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        Road road2 = new Road(2, "B", "C", 10.0, 60.0);
+
+
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(intersectionA);
+        intersections.add(intersectionB);
+        intersections.add(intersectionC);
+
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+        roads.add(road2);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+
+        mySimulator.setTrafficIntensity(road2, 0.7);
+
+        Route testRoute = new Route("A", "C", roads);
+
+        EnumMap<Hazard.HazardType, Integer> counts = mySafetyChecker.hazardCounts(testRoute);
+
+        assertEquals(1, counts.get(Hazard.HazardType.SHARP_TURN));
+        assertEquals(1, counts.get(Hazard.HazardType.HEAVY_TRAFFIC));
+    }
+
+
+
+
 
 }

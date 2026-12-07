@@ -84,7 +84,12 @@ What I worked on:
 - Created a RoadObstacle class that handles obtsacles that block the road. I added a few methods that in EnvironmentSimulator class
   that also simulates these obstacles in the program.
 - I editted older tests and added more unit tests to EnvironmentSimulator.
-- Added tests for RoadObstacle class. 
+- Added tests for RoadObstacle class.
+
+Week 5:
+What I worked on:
+- Created a RoadObstacle Test class that tests the functionality of RoadObstacle class. 
+- Created a SafetyChecker Test class that tests the functionality of SafetyChecker class. 
 
 
 
@@ -260,8 +265,7 @@ ISSUES I HAD
    remove, and how to keep each class's job clear as the design changed.
 
 
-
-
+   
 Abdullah Altaae 
 what i worked on 
 1 road 
@@ -331,7 +335,28 @@ i was mostly looking into how this should be done, i spent a good amount of time
 watching how this is going to work. i have an understanding of where thing should be in the future. but i
 still need time to do the work required.
 
+Week 5/Iteration 5
+Abdullah Altaae
 
+what i worked on
+1. OsmMapLoader
+   finished it and integrated it with the app, so it loads the real Seattle
+   map from data/map.osm. added javadoc.
+- intersections are named after their streets ("2nd Avenue & Columbia Street")
+- merged fake intersections where a street is just split (767 down to 328)
+- kept only the connected part of the map so routes almost always work
+- roads keep their real curved shape
+- reads speed limits from the file
+2. road
+- added javadoc to getShape and setShape.
+3. CarPlannerApp
+- loads data/map.osm at startup, falls back to the sample map if it fails.
+4. PlannerDashboard
+- draws curved roads, centers the map, added zoom and drag.
+
+ISSUES I HAD
+- the map path was wrong at first, the file was in the data folder
+-  most routes show UNSAFE because SafetyChecker counts every turn, needs fixing in SafetyChecker
 Week 4/Iteration 4
 
 Anjana Virani
@@ -347,3 +372,22 @@ ISSUES I HAD
 1. My branch was out of date with main, and IntelliJ settings files (.iml) blocked switching branches and pulling.
 2. SQLite driver was not set up on my computer, so saving failed until I added libraries.
 3. The database file in the repo used an old table layout, so I deleted it and let the program create a new one.
+
+Week /Iteration 5
+
+Anjana Virani
+What I worked on
+- File > Export Route Plan (CSV) (Ctrl+E): saves the current route and its hazard analysis as a CSV file that opens in Excel or Google Sheets. 
+- The file has a summary (start, end, weather, distance, normal and simulated time, safety score and rating), one row per road, and the list of 
+  hazards with a safer alternative route if there is one. This is one of the extra credit items in the project description.
+- Added buildRoutPlanCsv, exportRoutePlan and handleExportRoute to PlannerController, and the menu item and Save window to PlannerDashboard.
+- Updated Help > Instructions with Load Route and Export Route Plan.
+- 11 new JUnit tests for the export (73 tests passing in PlannerControllerTest).
+
+Issues I had
+
+1. Road now stores the traffic delay in minutes instead of hours, so I matched that in the export.
+2. My branch was behind main, and IntelliJ settings files (.iml, .idea) and my local database file blocked pulling and merging until 
+   I rolled them back or deleted them.
+3. The SQLite library setting was lost when I rolled back the .iml file, so the database tests failed until I added the library again.
+4. A connection reset error stopped one pull from GitHub, so I had to try again.

@@ -1,5 +1,7 @@
 package controller;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 
 import javax.swing.SwingUtilities;
@@ -7,6 +9,7 @@ import javax.swing.SwingUtilities;
 import model.EnvironmentSimulator;
 import model.Intersection;
 import model.MapGraph;
+import model.OsmMapLoader;
 import model.Road;
 import model.RoutePlanner;
 import view.PlannerDashboard;
@@ -14,7 +17,8 @@ import view.PlannerDashboard;
 /**
  * Entry point for the Self-Driving Car Route Planner.
  * <p>
- * Builds a small sample city map, then connects the three MVC parts:
+ * Loads the city map from the OpenStreetMap file map.osm (falling back to a
+ * small sample map if it cannot be read), then connects the three MVC parts:
  * the model (map, route planner, environment simulator and database), the controller
  * ({@link PlannerController}) and the view ({@link PlannerDashboard}).
  * </p>
@@ -27,6 +31,12 @@ public final class CarPlannerApp {
     /** The SQLite database file that saved routes are stored in. */
     private static final String DATABASE_URL = "jdbc:sqlite:CarPlanner_Database.db";
 
+    /**
+     * The OpenStreetMap file to load, relative to the working directory
+     * (the project folder when run from IntelliJ).
+     */
+    private static final Path MAP_FILE = Path.of("data", "map.osm");
+
     /** Private constructor so this class cannot be instantiated. */
     private CarPlannerApp() {
         // not used
@@ -38,7 +48,17 @@ public final class CarPlannerApp {
      * @param theArgs command-line arguments (not used)
      */
     public static void main(final String[] theArgs) {
-        final MapGraph map = buildSampleMap();
+        MapGraph loaded;
+        String mapProblem = null;
+        try {
+            loaded = OsmMapLoader.load(MAP_FILE);
+        } catch (final IOException ex) {
+            loaded = buildSampleMap();
+            mapProblem = "Could not load " + MAP_FILE.toAbsolutePath() + " ("
+                    + ex.getMessage() + "). Showing the small sample map instead.";
+        }
+        final MapGraph map = loaded;
+        final String mapError = mapProblem;
         final EnvironmentSimulator simulator = new EnvironmentSimulator(map);
         final RoutePlanner planner = new RoutePlanner(map, simulator);
         final PlannerController controller =
@@ -49,6 +69,9 @@ public final class CarPlannerApp {
             final PlannerDashboard view = new PlannerDashboard(map, controller);
             controller.setView(view);
             view.setVisible(true);
+            if (mapError != null) {
+                view.logError(mapError);
+            }
             if (!controller.hasDatabase()) {
                 view.logError("Saving routes is not available. "
                         + controller.getDatabaseProblem());
@@ -59,7 +82,7 @@ public final class CarPlannerApp {
     /**
      * Builds a small sample city map with 7 intersections (A to G).
      * Distances are in miles and speed limits in mph.
-     * This can be replaced by a file loader later.
+     * Used when map.osm cannot be loaded.
      *
      * @return the sample map
      */
