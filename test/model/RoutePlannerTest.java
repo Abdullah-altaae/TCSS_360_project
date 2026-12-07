@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * Tests for the RoutePlanner class.
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Test;
  * @version 1 November 2026
  */
 class RoutePlannerTest {
+
+    private static final double DELTA = 0.0001;
 
     private Intersection myA;
     private Intersection myB;
@@ -194,5 +197,205 @@ class RoutePlannerTest {
         myGraph.addIntersection(f);
         myGraph.addRoad(df);
         assertEquals(List.of(myAC, myCD, df), myPlanner.findRoute(myA, f));
+    }
+
+    // ---------- setSimulator and getTravelTime ----------
+
+    @Test
+    void testSetSimulatorNull() {
+        assertThrows(IllegalArgumentException.class,
+                () -> myPlanner.setSimulator(null));
+    }
+
+    @Test
+    void testTravelTimeWithoutSimulator() {
+        assertEquals(0.5, myPlanner.getTravelTime(myAC), DELTA);
+        assertEquals(3.0, myPlanner.getTravelTime(myAD), DELTA);
+    }
+
+    @Test
+    void testTravelTimeIncludesTraffic() {
+        myAC.setTrafficDelay(30.0);
+        assertEquals(1.0, myPlanner.getTravelTime(myAC), DELTA);
+    }
+
+    // ---------- getNormalTime and getSimulatedTime ----------
+
+    @Test
+    void testNormalTime() {
+        assertEquals(1.0, myPlanner.getNormalTime(List.of(myAC, myCD)), DELTA);
+        assertEquals(4.0, myPlanner.getNormalTime(List.of(myAB, myBD)), DELTA);
+    }
+
+    @Test
+    void testNormalTimeIgnoresTraffic() {
+        myAC.setTrafficDelay(60.0);
+        assertEquals(1.0, myPlanner.getNormalTime(List.of(myAC, myCD)), DELTA);
+    }
+
+    @Test
+    void testSimulatedTime() {
+        assertEquals(1.0, myPlanner.getSimulatedTime(List.of(myAC, myCD)), DELTA);
+    }
+
+    @Test
+    void testSimulatedTimeIncludesTraffic() {
+        myAC.setTrafficDelay(60.0);
+        assertEquals(2.0, myPlanner.getSimulatedTime(List.of(myAC, myCD)), DELTA);
+    }
+
+    @Test
+    void testTimesOfEmptyRoute() {
+        assertEquals(0.0, myPlanner.getNormalTime(List.of()), DELTA);
+        assertEquals(0.0, myPlanner.getSimulatedTime(List.of()), DELTA);
+    }
+
+    @Test
+    void testTimesOfNullRoute() {
+        assertThrows(IllegalArgumentException.class,
+                () -> myPlanner.getNormalTime(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> myPlanner.getSimulatedTime(null));
+    }
+
+    // ---------- findAlternativeRoutes ----------
+
+    @Test
+    void testAlternativesFastestFirst() {
+        // Skipping A->C or C->D both give the direct road, so there is only one
+        // alternative even though three were asked for.
+        List<List<Road>> routes = myPlanner.findAlternativeRoutes(myA, myD, 3);
+        assertEquals(List.of(List.of(myAC, myCD), List.of(myAD)), routes);
+    }
+
+    @Test
+    void testAlternativesFirstMatchesFindRoute() {
+        List<List<Road>> routes = myPlanner.findAlternativeRoutes(myA, myD, 3);
+        assertEquals(myPlanner.findRoute(myA, myD), routes.get(0));
+    }
+
+    @Test
+    void testAlternativesCountOne() {
+        assertEquals(List.of(List.of(myAC, myCD)),
+                myPlanner.findAlternativeRoutes(myA, myD, 1));
+    }
+
+    @Test
+    void testAlternativesSortedByTime() {
+        // Add a second way around: A -> E -> D taking 2 hours.
+        Road ae = new Road(7, "A", "E", 60.0, 60.0);
+        Road ed = new Road(8, "E", "D", 60.0, 60.0);
+        myGraph.addRoad(ae);
+        myGraph.addRoad(ed);
+        List<List<Road>> routes = myPlanner.findAlternativeRoutes(myA, myD, 3);
+        assertEquals(List.of(List.of(myAC, myCD), List.of(ae, ed)), routes);
+    }
+
+    @Test
+    void testAlternativesAreDifferent() {
+        List<List<Road>> routes = myPlanner.findAlternativeRoutes(myA, myD, 5);
+        for (int i = 0; i < routes.size(); i++) {
+            for (int j = i + 1; j < routes.size(); j++) {
+                assertFalse(routes.get(i).equals(routes.get(j)));
+            }
+        }
+    }
+
+    @Test
+    void testAlternativesSkipBlockedRoads() {
+        myAD.setBlocked(true);
+        assertEquals(List.of(List.of(myAC, myCD), List.of(myAB, myBD)),
+                myPlanner.findAlternativeRoutes(myA, myD, 3));
+    }
+
+    @Test
+    void testAlternativesOnlyOneRoute() {
+        assertEquals(List.of(List.of(myDA)),
+                myPlanner.findAlternativeRoutes(myD, myA, 3));
+    }
+
+    @Test
+    void testAlternativesNoRoute() {
+        assertTrue(myPlanner.findAlternativeRoutes(myA, myE, 3).isEmpty());
+    }
+
+    @Test
+    void testAlternativesSameStartAndEnd() {
+        assertTrue(myPlanner.findAlternativeRoutes(myA, myA, 3).isEmpty());
+    }
+
+    @Test
+    void testAlternativesCountZero() {
+        assertThrows(IllegalArgumentException.class,
+                () -> myPlanner.findAlternativeRoutes(myA, myD, 0));
+    }
+
+    @Test
+    void testAlternativesNullStartOrEnd() {
+        assertThrows(IllegalArgumentException.class,
+                () -> myPlanner.findAlternativeRoutes(null, myD, 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> myPlanner.findAlternativeRoutes(myA, null, 2));
+    }
+
+    // ---------- weather (with an EnvironmentSimulator) ----------
+
+    @Test
+    void testTravelTimeInSnow() {
+        EnvironmentSimulator simulator = new EnvironmentSimulator(myGraph);
+        RoutePlanner planner = new RoutePlanner(myGraph, simulator);
+        simulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        // 30 miles at half of 60 mph.
+        assertEquals(1.0, planner.getTravelTime(myAC), DELTA);
+    }
+
+    @Test
+    void testTravelTimeInRainWithTraffic() {
+        EnvironmentSimulator simulator = new EnvironmentSimulator(myGraph);
+        RoutePlanner planner = new RoutePlanner(myGraph, simulator);
+        simulator.setWeather(EnvironmentSimulator.WeatherCondition.RAINY);
+        myAC.setTrafficDelay(30.0);
+        // 30 miles at 48 mph, plus half an hour.
+        assertEquals(30.0 / 48.0 + 0.5, planner.getTravelTime(myAC), DELTA);
+    }
+
+    @Test
+    void testClearWeatherSameAsNoSimulator() {
+        RoutePlanner planner = new RoutePlanner(myGraph, new EnvironmentSimulator(myGraph));
+        assertEquals(myPlanner.getTravelTime(myAD), planner.getTravelTime(myAD), DELTA);
+        assertEquals(myPlanner.findRoute(myA, myD), planner.findRoute(myA, myD));
+    }
+
+    @Test
+    void testSetSimulatorLater() {
+        EnvironmentSimulator simulator = new EnvironmentSimulator(myGraph);
+        simulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        assertEquals(0.5, myPlanner.getTravelTime(myAC), DELTA);
+        myPlanner.setSimulator(simulator);
+        assertEquals(1.0, myPlanner.getTravelTime(myAC), DELTA);
+    }
+
+    @Test
+    void testWeatherChangesSimulatedButNotNormalTime() {
+        EnvironmentSimulator simulator = new EnvironmentSimulator(myGraph);
+        RoutePlanner planner = new RoutePlanner(myGraph, simulator);
+        List<Road> route = List.of(myAC, myCD);
+        simulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        assertEquals(1.0, planner.getNormalTime(route), DELTA);
+        assertEquals(2.0, planner.getSimulatedTime(route), DELTA);
+    }
+
+    @Test
+    void testWeatherCanChangeFastestRoute() {
+        // Weather slows driving but not traffic delays. With 150 minutes of
+        // traffic on C-D, A-C-D takes 3.5 hours in clear weather, so the
+        // 3 hour direct road wins. In snow driving takes twice as long:
+        // A-C-D is 2 + 2.5 = 4.5 hours and the direct road is 6 hours.
+        EnvironmentSimulator simulator = new EnvironmentSimulator(myGraph);
+        RoutePlanner planner = new RoutePlanner(myGraph, simulator);
+        myCD.setTrafficDelay(150.0);
+        assertEquals(List.of(myAD), planner.findRoute(myA, myD));
+        simulator.setWeather(EnvironmentSimulator.WeatherCondition.SNOWY);
+        assertEquals(List.of(myAC, myCD), planner.findRoute(myA, myD));
     }
 }

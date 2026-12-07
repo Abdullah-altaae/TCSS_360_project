@@ -77,6 +77,9 @@ public class PlannerDashboard extends JFrame {
     /** Text of the placeholder row shown under a route until its runs are loaded. */
     private static final String LOADING = "Loading...";
 
+    /** How many lines of text the safety log shows at first. */
+    private static final int LOG_ROWS = 6;
+
     /** Sets how wide the Start and End drop-downs are. */
     private static final String COMBO_WIDTH_TEXT = "5th Avenue South & South Jackson St";
 
@@ -122,8 +125,7 @@ public class PlannerDashboard extends JFrame {
         mapPanel = new MapPanel();
         simulationPanel = new SimulationPanel(controller);
         add(buildInputPanel(), BorderLayout.NORTH);
-        add(mapPanel, BorderLayout.CENTER);
-        add(buildLogPanel(), BorderLayout.SOUTH);
+        add(buildMapAndLog(), BorderLayout.CENTER);
         add(simulationPanel, BorderLayout.EAST);
 
         setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -210,6 +212,18 @@ public class PlannerDashboard extends JFrame {
         carItem.addActionListener(theEvent -> mapPanel.setCarShown(carItem.isSelected()));
         viewMenu.add(carItem);
 
+        final JMenuItem resetViewItem = new JMenuItem("Reset Map View");
+        resetViewItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0,
+                InputEvent.CTRL_DOWN_MASK));
+        resetViewItem.addActionListener(theEvent -> mapPanel.resetView());
+        viewMenu.add(resetViewItem);
+
+        final JCheckBoxMenuItem stretchItem =
+                new JCheckBoxMenuItem("Stretch Map to Fill Window", true);
+        stretchItem.setToolTipText("Turn off to show the map with its real proportions");
+        stretchItem.addActionListener(theEvent -> mapPanel.setStretch(stretchItem.isSelected()));
+        viewMenu.add(stretchItem);
+
         final JMenu helpMenu = new JMenu("Help");
         helpMenu.setMnemonic(KeyEvent.VK_H);
 
@@ -247,7 +261,14 @@ public class PlannerDashboard extends JFrame {
                         + "hazard analysis as a CSV file for Excel or Google Sheets.\n\n"
                         + "A small red car drives along the planned route. It slows\n"
                         + "down on slower roads and roads with traffic.\n"
-                        + "View > Drive Car Along Route (Ctrl+D) turns it on or off.",
+                        + "View > Drive Car Along Route (Ctrl+D) turns it on or off.\n\n"
+                        + "Scroll on the map to zoom in, then drag it to move around.\n"
+                        + "The map stops at its edges so it never leaves the screen.\n"
+                        + "Click \"Reset View\" on the map, double-click the map, or use\n"
+                        + "View > Reset Map View (Ctrl+0) to see the whole map again.\n"
+                        + "Drag the bar between the map and the safety log to resize them.\n"
+                        + "The map is stretched to fill the window. Turn off\n"
+                        + "View > Stretch Map to Fill Window to see its real proportions.",
                 "Instructions", JOptionPane.INFORMATION_MESSAGE));
 
         helpMenu.add(aboutItem);
@@ -540,12 +561,29 @@ public class PlannerDashboard extends JFrame {
     }
 
     /**
+     * Puts the map above the safety log with a divider between them. The map
+     * gets all extra space when the window grows, and the user can drag the
+     * divider (or click its small arrows) to make the log bigger or hide it.
+     *
+     * @return the split pane holding the map and the log
+     */
+    private JSplitPane buildMapAndLog() {
+        final JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                mapPanel, buildLogPanel());
+        split.setResizeWeight(1.0);
+        split.setOneTouchExpandable(true);
+        split.setContinuousLayout(true);
+        split.setBorder(null);
+        return split;
+    }
+
+    /**
      * Builds the scrollable safety log / report area.
      *
      * @return the log panel
      */
     private JScrollPane buildLogPanel() {
-        logArea = new JTextArea(8, 60);
+        logArea = new JTextArea(LOG_ROWS, 60);
         logArea.setEditable(false);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         logArea.setText("Welcome! Choose a start and end intersection, then click Plan Route.\n");
@@ -742,7 +780,13 @@ public class PlannerDashboard extends JFrame {
     private final class MapPanel extends JPanel {
 
         /** Margin around the drawing in pixels. */
-        private static final int PAD = 40;
+        private static final int PAD = 20;
+
+        /** Distance of the legend and zoom hint from the panel's left and right edges. */
+        private static final int TEXT_MARGIN = 20;
+
+        /** Distance of the legend and zoom hint's text baseline from the panel's bottom. */
+        private static final int TEXT_BASELINE = 13;
 
         /** Diameter of an intersection circle in pixels. */
         private static final int NODE_SIZE = 16;
@@ -780,8 +824,17 @@ public class PlannerDashboard extends JFrame {
         /** How much wider the selected road's purple outline is than the route line. */
         private static final float SELECTED_OUTLINE_EXTRA = 8f;
 
-        /** Pixels per map coordinate, worked out each time the map is drawn. */
-        private double myScale = 1.0;
+        /** Pixels per map coordinate across, worked out each time the map is drawn. */
+        private double myScaleX = 1.0;
+
+        /** Pixels per map coordinate up and down, worked out each time the map is drawn. */
+        private double myScaleY = 1.0;
+
+        /**
+         * Whether the map is stretched to fill the panel. When false, the map
+         * keeps its real proportions and may leave empty space at the sides.
+         */
+        private boolean myStretch = true;
 
         /** Pixel position of map x = 0, so the map is centered. */
         private int myOffsetX = PAD;
@@ -798,14 +851,26 @@ public class PlannerDashboard extends JFrame {
         /** How far the user has dragged the map up or down, in pixels. */
         private double myPanY;
 
-        /** The scale that fits the whole map in the panel, from the last drawing. */
-        private double myFitScale = 1.0;
+        /** The across scale that fits the whole map in the panel, from the last drawing. */
+        private double myFitScaleX = 1.0;
 
-        /** The largest x map coordinate, from the last drawing. */
-        private int myMaxX = 1;
+        /** The up-and-down scale that fits the whole map in the panel, from the last drawing. */
+        private double myFitScaleY = 1.0;
 
-        /** The largest y map coordinate, from the last drawing. */
-        private int myMaxY = 1;
+        /** The smallest x map coordinate of anything drawn, from the last drawing. */
+        private int myMinX;
+
+        /** The smallest y map coordinate of anything drawn, from the last drawing. */
+        private int myMinY;
+
+        /** How wide the drawn map is in map coordinates, from the last drawing. */
+        private int mySpanX = 1;
+
+        /** How tall the drawn map is in map coordinates, from the last drawing. */
+        private int mySpanY = 1;
+
+        /** Button in the top-right corner that shows the whole map again. */
+        private final JButton myResetButton = new JButton("Reset View");
 
         /** Where the mouse was during a drag, or null when not dragging. */
         private Point myDragStart;
@@ -877,9 +942,85 @@ public class PlannerDashboard extends JFrame {
         MapPanel() {
             super();
             setBackground(Color.WHITE);
-            setPreferredSize(new Dimension(800, 400));
+            // Small on purpose: the map gets all the room left over after the
+            // safety log, so it grows to fill the window.
+            setPreferredSize(new Dimension(800, 300));
+            setMinimumSize(new Dimension(200, 150));
             setBorder(BorderFactory.createTitledBorder("Map"));
+            setLayout(new FlowLayout(FlowLayout.RIGHT, 6, 2));
+            myResetButton.setToolTipText("Show the whole map (Ctrl+0)");
+            myResetButton.setFocusable(false);
+            myResetButton.setEnabled(false);
+            myResetButton.addActionListener(theEvent -> resetView());
+            add(myResetButton);
             addZoomAndPan();
+        }
+
+        /**
+         * Zooms back out and centers the map so the whole map fits the panel.
+         */
+        void resetView() {
+            myZoom = 1.0;
+            myPanX = 0;
+            myPanY = 0;
+            myResetButton.setEnabled(false);
+            repaint();
+        }
+
+        /**
+         * Turns stretching on or off and shows the whole map again.
+         *
+         * @param theStretch true to stretch the map to fill the panel, false
+         *                   to keep its real proportions
+         */
+        void setStretch(final boolean theStretch) {
+            myStretch = theStretch;
+            resetView();
+        }
+
+        /**
+         * Sets the current scale from the fitted scale and the user's zoom.
+         */
+        private void updateScale() {
+            myScaleX = myFitScaleX * myZoom;
+            myScaleY = myFitScaleY * myZoom;
+        }
+
+        /**
+         * Limits how far the map can be dragged so it never leaves the panel.
+         * When the map is bigger than the panel (zoomed in), its edges can
+         * reach the panel's edges but not go past them, so no empty space
+         * shows. When it fits inside the panel (zoomed out), it stays
+         * centered and cannot be dragged at all.
+         */
+        private void keepMapOnScreen() {
+            myPanX = clamp(myPanX, (mySpanX * myScaleX - availableWidth()) / 2);
+            myPanY = clamp(myPanY, (mySpanY * myScaleY - availableHeight()) / 2);
+        }
+
+        /**
+         * Keeps a pan distance between -theLimit and theLimit, or at 0 if
+         * theLimit is negative (the map is smaller than the panel).
+         *
+         * @param thePan the pan distance, in pixels
+         * @param theLimit how far the map may move each way from the center
+         * @return the limited pan distance
+         */
+        private static double clamp(final double thePan, final double theLimit) {
+            if (theLimit <= 0) {
+                return 0;
+            }
+            return Math.max(-theLimit, Math.min(theLimit, thePan));
+        }
+
+        /**
+         * Turns the Reset View button on once the user has zoomed or moved
+         * the map, so it is clear there is something to reset.
+         */
+        private void viewChanged() {
+            keepMapOnScreen();
+            myResetButton.setEnabled(myZoom != 1.0 || myPanX != 0 || myPanY != 0);
+            repaint();
         }
 
         /**
@@ -1030,11 +1171,13 @@ public class PlannerDashboard extends JFrame {
                     ? Math.min(1.0, Math.max(0.0, (elapsed - myCarTime[i - 1]) / span)) : 1.0;
             final double x = myCarX[i - 1] + (myCarX[i] - myCarX[i - 1]) * fraction;
             final double y = myCarY[i - 1] + (myCarY[i] - myCarY[i - 1]) * fraction;
-            final double angle = Math.atan2(myCarY[i] - myCarY[i - 1],
-                    myCarX[i] - myCarX[i - 1]);
+            // Point the car the way it moves on screen, which differs from the
+            // map direction when the map is stretched.
+            final double angle = Math.atan2((myCarY[i] - myCarY[i - 1]) * myScaleY,
+                    (myCarX[i] - myCarX[i - 1]) * myScaleX);
 
             final Graphics2D g = (Graphics2D) theG2.create();
-            g.translate(myOffsetX + x * myScale, myOffsetY + y * myScale);
+            g.translate(myOffsetX + x * myScaleX, myOffsetY + y * myScaleY);
             g.rotate(angle);
             final double halfL = CAR_LENGTH / 2.0;
             final double halfW = CAR_WIDTH / 2.0;
@@ -1111,20 +1254,20 @@ public class PlannerDashboard extends JFrame {
             g2.clipRect(insets.left, insets.top, getWidth() - insets.left - insets.right,
                     getHeight() - insets.top - insets.bottom);
 
-            int maxX = 1;
-            int maxY = 1;
-            for (final Intersection i : map.getIntersections()) {
-                maxX = Math.max(maxX, i.getX());
-                maxY = Math.max(maxY, i.getY());
+            measureMap();
+            myFitScaleX = availableWidth() / mySpanX;
+            myFitScaleY = availableHeight() / mySpanY;
+            if (!myStretch) {
+                // Same scale both ways, so the map keeps its real shape.
+                myFitScaleX = Math.min(myFitScaleX, myFitScaleY);
+                myFitScaleY = myFitScaleX;
             }
-            myMaxX = maxX;
-            myMaxY = maxY;
-            myFitScale = Math.min((getWidth() - 2.0 * PAD) / maxX,
-                    (getHeight() - 2.0 * PAD) / maxY);
-            myScale = myFitScale * myZoom;
+            updateScale();
+            // The panel may have changed size since the last drag.
+            keepMapOnScreen();
             // Center the map in the panel, then move it by the user's drag.
-            myOffsetX = (int) Math.round(centerOffset(getWidth(), maxX) + myPanX);
-            myOffsetY = (int) Math.round(centerOffset(getHeight(), maxY) + myPanY);
+            myOffsetX = (int) Math.round(centerOffsetX() + myPanX);
+            myOffsetY = (int) Math.round(centerOffsetY() + myPanY);
 
             final boolean big = map.getIntersections().size() > LABEL_ALL_LIMIT;
             final float roadWidth = big ? 1.5f : 3f;
@@ -1198,8 +1341,14 @@ public class PlannerDashboard extends JFrame {
                 g2.fillOval(px - size / 2, py - size / 2, size, size);
                 if (!big || emphasized) {
                     final int labelOffset = selected ? selectedRingSize / 2 : size / 2;
+                    final int labelWidth = g2.getFontMetrics().stringWidth(i.getId());
+                    int labelX = px + labelOffset + 2;
+                    if (labelX + labelWidth > getWidth() - getInsets().right) {
+                        // Too close to the right edge: put the name on the left.
+                        labelX = px - labelOffset - 2 - labelWidth;
+                    }
                     g2.setColor(Color.BLACK);
-                    g2.drawString(i.getId(), px + labelOffset + 2, py - labelOffset);
+                    g2.drawString(i.getId(), labelX, py - labelOffset);
                 }
             }
 
@@ -1219,19 +1368,34 @@ public class PlannerDashboard extends JFrame {
                 final double newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, myZoom * factor));
                 // Keep the map point under the mouse in the same place.
                 final double ratio = newZoom / myZoom;
-                final double newOffsetX = theEvent.getX() - (theEvent.getX() - myOffsetX) * ratio;
-                final double newOffsetY = theEvent.getY() - (theEvent.getY() - myOffsetY) * ratio;
+                // Work out where the map is now from the zoom and pan, not from
+                // the last drawing: several wheel clicks can arrive before the
+                // panel is redrawn.
+                updateScale();
+                final double oldOffsetX = centerOffsetX() + myPanX;
+                final double oldOffsetY = centerOffsetY() + myPanY;
+                final double newOffsetX = theEvent.getX() - (theEvent.getX() - oldOffsetX) * ratio;
+                final double newOffsetY = theEvent.getY() - (theEvent.getY() - oldOffsetY) * ratio;
                 myZoom = newZoom;
-                myScale = myFitScale * myZoom;
-                myPanX = newOffsetX - centerOffset(getWidth(), myMaxX);
-                myPanY = newOffsetY - centerOffset(getHeight(), myMaxY);
-                repaint();
+                updateScale();
+                myPanX = newOffsetX - centerOffsetX();
+                myPanY = newOffsetY - centerOffsetY();
+                if (myZoom == MIN_ZOOM) {
+                    // Fully zoomed out: snap back to the centered whole map.
+                    myPanX = 0;
+                    myPanY = 0;
+                }
+                viewChanged();
             });
             final MouseAdapter drag = new MouseAdapter() {
                 @Override
                 public void mousePressed(final MouseEvent theEvent) {
                     myDragStart = theEvent.getPoint();
-                    setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+                    if (myZoom > MIN_ZOOM) {
+                        // The whole map is already showing when zoomed out,
+                        // so only show the move cursor when it can move.
+                        setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+                    }
                 }
 
                 @Override
@@ -1240,7 +1404,7 @@ public class PlannerDashboard extends JFrame {
                         myPanX += theEvent.getX() - myDragStart.x;
                         myPanY += theEvent.getY() - myDragStart.y;
                         myDragStart = theEvent.getPoint();
-                        repaint();
+                        viewChanged();
                     }
                 }
 
@@ -1253,10 +1417,7 @@ public class PlannerDashboard extends JFrame {
                 @Override
                 public void mouseClicked(final MouseEvent theEvent) {
                     if (theEvent.getClickCount() == 2) {
-                        myZoom = 1.0;
-                        myPanX = 0;
-                        myPanY = 0;
-                        repaint();
+                        resetView();
                     }
                 }
             };
@@ -1265,15 +1426,90 @@ public class PlannerDashboard extends JFrame {
         }
 
         /**
-         * Returns the pixel position of map coordinate 0 that centers the map
-         * along one direction at the current scale.
+         * Finds the smallest box that holds every intersection and every
+         * point of every road's shape, so the drawing can fill the panel.
+         * The map's own coordinates may not start at 0: an OpenStreetMap
+         * export covers more area than the roads that are kept.
+         */
+        private void measureMap() {
+            int minX = Integer.MAX_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            for (final Intersection i : map.getIntersections()) {
+                minX = Math.min(minX, i.getX());
+                minY = Math.min(minY, i.getY());
+                maxX = Math.max(maxX, i.getX());
+                maxY = Math.max(maxY, i.getY());
+            }
+            for (final Road road : map.getRoads()) {
+                for (final int[] point : road.getShape()) {
+                    minX = Math.min(minX, point[0]);
+                    minY = Math.min(minY, point[1]);
+                    maxX = Math.max(maxX, point[0]);
+                    maxY = Math.max(maxY, point[1]);
+                }
+            }
+            if (minX > maxX) {
+                // Nothing to draw.
+                minX = 0;
+                minY = 0;
+                maxX = 1;
+                maxY = 1;
+            }
+            myMinX = minX;
+            myMinY = minY;
+            // At least 1 so a map that is a single point or line still works.
+            mySpanX = Math.max(1, maxX - minX);
+            mySpanY = Math.max(1, maxY - minY);
+        }
+
+        /**
+         * Returns the width the map can be drawn in: the panel inside its
+         * border, less a margin on each side.
          *
-         * @param thePanelSize the panel's width or height, in pixels
-         * @param theMapSize the largest map coordinate in that direction
+         * @return the usable width, in pixels (at least 1)
+         */
+        private double availableWidth() {
+            final Insets insets = getInsets();
+            return Math.max(1.0, getWidth() - insets.left - insets.right - 2.0 * PAD);
+        }
+
+        /**
+         * Returns the height the map can be drawn in: the panel inside its
+         * border, less room for the Reset View button at the top, the legend
+         * at the bottom and a margin.
+         *
+         * @return the usable height, in pixels (at least 1)
+         */
+        private double availableHeight() {
+            final Insets insets = getInsets();
+            return Math.max(1.0, getHeight() - insets.top - insets.bottom
+                    - myResetButton.getPreferredSize().height - LEGEND_STRIP_HEIGHT - PAD);
+        }
+
+        /**
+         * Returns the pixel position of map x = 0 that centers the map
+         * across the panel at the current scale.
+         *
          * @return the centering offset, in pixels
          */
-        private double centerOffset(final int thePanelSize, final int theMapSize) {
-            return (thePanelSize - theMapSize * myScale) / 2;
+        private double centerOffsetX() {
+            final Insets insets = getInsets();
+            return insets.left + PAD + (availableWidth() - mySpanX * myScaleX) / 2
+                    - myMinX * myScaleX;
+        }
+
+        /**
+         * Returns the pixel position of map y = 0 that centers the map
+         * up and down the panel at the current scale.
+         *
+         * @return the centering offset, in pixels
+         */
+        private double centerOffsetY() {
+            final Insets insets = getInsets();
+            final double top = insets.top + myResetButton.getPreferredSize().height + PAD / 2.0;
+            return top + (availableHeight() - mySpanY * myScaleY) / 2 - myMinY * myScaleY;
         }
 
         /**
@@ -1282,11 +1518,12 @@ public class PlannerDashboard extends JFrame {
          * @param theG2 the graphics context
          */
         private void drawZoomHint(final Graphics2D theG2) {
-            final String hint = "Scroll to zoom, drag to move, double-click to reset";
+            final String hint = "Scroll to zoom, drag to move, double-click or "
+                    + "Reset View to see it all";
             theG2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
             theG2.setColor(Color.GRAY);
-            theG2.drawString(hint, getWidth() - theG2.getFontMetrics().stringWidth(hint) - PAD / 2,
-                    getHeight() - PAD / 3);
+            theG2.drawString(hint, getWidth() - theG2.getFontMetrics().stringWidth(hint) - TEXT_MARGIN,
+                    getHeight() - TEXT_BASELINE);
         }
 
         /**
@@ -1299,8 +1536,8 @@ public class PlannerDashboard extends JFrame {
             final Color[] colors = {ROUTE_COLOR, HAZARD_COLOR, Color.RED, SAFE_COLOR,
                     SELECTED_COLOR};
             theG2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
-            int x = PAD / 2;
-            final int y = getHeight() - PAD / 3;
+            int x = TEXT_MARGIN;
+            final int y = getHeight() - TEXT_BASELINE;
             // A white strip so a zoomed-in map does not run under the text.
             final Insets insets = getInsets();
             theG2.setColor(Color.WHITE);
@@ -1371,7 +1608,7 @@ public class PlannerDashboard extends JFrame {
          * @return the pixel position
          */
         private int toPxX(final int theCoord) {
-            return myOffsetX + (int) Math.round(theCoord * myScale);
+            return myOffsetX + (int) Math.round(theCoord * myScaleX);
         }
 
         /**
@@ -1381,7 +1618,7 @@ public class PlannerDashboard extends JFrame {
          * @return the pixel position
          */
         private int toPxY(final int theCoord) {
-            return myOffsetY + (int) Math.round(theCoord * myScale);
+            return myOffsetY + (int) Math.round(theCoord * myScaleY);
         }
     }
 }
