@@ -47,8 +47,9 @@ import model.*;
  * </p>
  * <p>
  * Map colors: blue is the route, orange marks hazards, red marks blocked
- * roads and intersections, and a dashed green line shows a safer
- * alternative route.
+ * roads and intersections, a dashed green line shows a safer
+ * alternative route, and a purple outline or ring marks the road and
+ * intersection selected in the Simulation panel.
  * </p>
  *
  * @author Anjana Virani
@@ -222,7 +223,9 @@ public class PlannerDashboard extends JFrame {
                         + "  Blue = your route\n"
                         + "  Orange = hazard (sharp turn, traffic)\n"
                         + "  Red = blocked\n"
-                        + "  Dashed green = safer alternative route\n\n"
+                        + "  Dashed green = safer alternative route\n"
+                        + "  Purple = road or intersection selected in the\n"
+                        + "           Simulation panel\n\n"
                         + "File > Save Route (Ctrl+S) saves the current route with\n"
                         + "its conditions, travel times and hazards.\n"
                         + "File > Load Route (Ctrl+O) shows saved routes and loads one.\n"
@@ -669,9 +672,30 @@ public class PlannerDashboard extends JFrame {
     }
 
     /**
+     * Highlights the selected intersection on the map, or removes the
+     * highlight if theId is null.
+     *
+     * @param theId the name of the selected intersection, or null for none
+     */
+    public void showSelectedIntersection(final String theId) {
+        mapPanel.setSelectedIntersection(theId);
+    }
+
+    /**
+     * Highlights the selected road on the map, or removes the highlight if
+     * theId is null.
+     *
+     * @param theId the ID of the selected road, or null for none
+     */
+    public void showSelectedRoad(final Integer theId) {
+        mapPanel.setSelectedRoad(theId);
+    }
+
+    /**
      * Panel that draws intersections and roads, scaled to fit, and
      * highlights the current route. Blocked intersections and roads are
-     * drawn in red.
+     * drawn in red, and the selected road and intersection are marked in
+     * purple.
      */
     private final class MapPanel extends JPanel {
 
@@ -704,6 +728,15 @@ public class PlannerDashboard extends JFrame {
 
         /** Diameter of a hazard ring on a big map, in pixels. */
         private static final int SMALL_RING_SIZE = 14;
+
+        /** Diameter of the purple ring around the selected intersection, in pixels. */
+        private static final int SELECTED_RING_SIZE = 40;
+
+        /** Diameter of the purple ring around the selected intersection on a big map. */
+        private static final int SMALL_SELECTED_RING_SIZE = 26;
+
+        /** How much wider the selected road's purple outline is than the route line. */
+        private static final float SELECTED_OUTLINE_EXTRA = 8f;
 
         /** Pixels per map coordinate, worked out each time the map is drawn. */
         private double myScale = 1.0;
@@ -738,6 +771,9 @@ public class PlannerDashboard extends JFrame {
         /** Color used for the highlighted route. */
         private static final Color ROUTE_COLOR = new Color(30, 110, 230);
 
+        /** Color used for the selected road and intersection. */
+        private static final Color SELECTED_COLOR = new Color(150, 60, 200);
+
         /** The route currently highlighted, or an empty list. */
         private List<Road> myRoute = new ArrayList<>();
 
@@ -749,6 +785,12 @@ public class PlannerDashboard extends JFrame {
 
         /** A safer alternative route drawn dashed, or an empty list. */
         private List<Road> myAlternative = new ArrayList<>();
+
+        /** Name of the selected intersection, or null if none is selected. */
+        private String mySelectedIntersectionId;
+
+        /** ID of the selected road, or null if none is selected. */
+        private Integer mySelectedRoadId;
 
         /** Creates the map panel with a white background. */
         MapPanel() {
@@ -784,6 +826,26 @@ public class PlannerDashboard extends JFrame {
             repaint();
         }
 
+        /**
+         * Sets the intersection to mark as selected and redraws.
+         *
+         * @param theId the intersection's name, or null for none
+         */
+        void setSelectedIntersection(final String theId) {
+            mySelectedIntersectionId = theId;
+            repaint();
+        }
+
+        /**
+         * Sets the road to mark as selected and redraws.
+         *
+         * @param theId the road's ID, or null for none
+         */
+        void setSelectedRoad(final Integer theId) {
+            mySelectedRoadId = theId;
+            repaint();
+        }
+
         @Override
         protected void paintComponent(final Graphics theGraphics) {
             super.paintComponent(theGraphics);
@@ -815,6 +877,9 @@ public class PlannerDashboard extends JFrame {
             final float routeWidth = big ? 4f : 6f;
             final int nodeSize = big ? SMALL_NODE_SIZE : NODE_SIZE;
             final int ringSize = big ? SMALL_RING_SIZE : RING_SIZE;
+            final int selectedRingSize = big ? SMALL_SELECTED_RING_SIZE : SELECTED_RING_SIZE;
+
+            drawSelectedRoad(g2, routeWidth);
 
             // All roads in thin gray (red if blocked), then the route in thick
             // blue on top so two-way roads don't cover the highlight.
@@ -860,18 +925,27 @@ public class PlannerDashboard extends JFrame {
             for (final Intersection i : map.getIntersections()) {
                 final int px = toPxX(i.getX());
                 final int py = toPxY(i.getY());
+                final boolean selected = i.getId().equals(mySelectedIntersectionId);
+                final boolean emphasized = selected || routeEnds.contains(i.getId());
+                if (selected) {
+                    g2.setColor(SELECTED_COLOR);
+                    g2.setStroke(new BasicStroke(big ? 3 : 4));
+                    g2.drawOval(px - selectedRingSize / 2, py - selectedRingSize / 2,
+                            selectedRingSize, selectedRingSize);
+                }
                 if (myHazardIntersections.contains(i.getId())) {
                     g2.setColor(HAZARD_COLOR);
                     g2.setStroke(new BasicStroke(big ? 2 : 4));
                     g2.drawOval(px - ringSize / 2, py - ringSize / 2, ringSize, ringSize);
                 }
-                final int size = routeEnds.contains(i.getId()) ? NODE_SIZE : nodeSize;
+                final int size = emphasized ? NODE_SIZE : nodeSize;
                 g2.setStroke(new BasicStroke(1));
                 g2.setColor(i.isBlocked() ? Color.RED : Color.DARK_GRAY);
                 g2.fillOval(px - size / 2, py - size / 2, size, size);
-                if (!big || routeEnds.contains(i.getId())) {
+                if (!big || emphasized) {
+                    final int labelOffset = selected ? selectedRingSize / 2 : size / 2;
                     g2.setColor(Color.BLACK);
-                    g2.drawString(i.getId(), px + size / 2 + 2, py - size / 2);
+                    g2.drawString(i.getId(), px + labelOffset + 2, py - labelOffset);
                 }
             }
 
@@ -966,8 +1040,9 @@ public class PlannerDashboard extends JFrame {
          * @param theG2 the graphics context
          */
         private void drawLegend(final Graphics2D theG2) {
-            final String[] labels = {"Route", "Hazard", "Blocked", "Safer route"};
-            final Color[] colors = {ROUTE_COLOR, HAZARD_COLOR, Color.RED, SAFE_COLOR};
+            final String[] labels = {"Route", "Hazard", "Blocked", "Safer route", "Selected"};
+            final Color[] colors = {ROUTE_COLOR, HAZARD_COLOR, Color.RED, SAFE_COLOR,
+                    SELECTED_COLOR};
             theG2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
             int x = PAD / 2;
             final int y = getHeight() - PAD / 3;
@@ -982,6 +1057,27 @@ public class PlannerDashboard extends JFrame {
                 theG2.setColor(Color.DARK_GRAY);
                 theG2.drawString(labels[i], x + 18, y);
                 x += 18 + theG2.getFontMetrics().stringWidth(labels[i]) + 16;
+            }
+        }
+
+        /**
+         * Draws a wide purple line along the selected road, if there is one.
+         * It is drawn before the other roads so the road's own color stays
+         * visible in the middle, leaving a purple outline around it.
+         *
+         * @param theG2 the graphics context
+         * @param theRouteWidth the width of the route line, in pixels
+         */
+        private void drawSelectedRoad(final Graphics2D theG2, final float theRouteWidth) {
+            if (mySelectedRoadId == null) {
+                return;
+            }
+            final Road road = controller.findRoad(mySelectedRoadId);
+            if (road != null) {
+                theG2.setColor(SELECTED_COLOR);
+                theG2.setStroke(new BasicStroke(theRouteWidth + SELECTED_OUTLINE_EXTRA,
+                        BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                drawRoad(theG2, road);
             }
         }
 

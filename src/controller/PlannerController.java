@@ -103,6 +103,12 @@ public class PlannerController {
     /** The last simulation run that was created or saved, or null. */
     private SimulationRun myLastSimulationRun;
 
+    /** The name of the intersection selected in the view, or null if none. */
+    private String mySelectedIntersectionId;
+
+    /** The ID of the road selected in the view, or null if none. */
+    private Integer mySelectedRoadId;
+
     /**
      * Creates a controller for the given map, route planner and simulator
      * that saves to the default database file. Call
@@ -226,6 +232,54 @@ public class PlannerController {
      */
     public double getAdjustedTravelTime(final Road theRoad) {
         return mySimulator.calculateAdjustedTravelTime(theRoad);
+    }
+
+    // ------------------------------------------------------------------
+    // Selection
+    // ------------------------------------------------------------------
+
+    /**
+     * Selects an intersection and tells the view to highlight it. A null or
+     * unknown name clears the selection.
+     *
+     * @param theId the name of the intersection, or null for none
+     */
+    public void selectIntersection(final String theId) {
+        mySelectedIntersectionId = findIntersection(theId) == null ? null : theId;
+        if (myView != null) {
+            myView.showSelectedIntersection(mySelectedIntersectionId);
+        }
+    }
+
+    /**
+     * Selects a road and tells the view to highlight it. A null or unknown
+     * ID clears the selection.
+     *
+     * @param theId the ID of the road, or null for none
+     */
+    public void selectRoad(final Integer theId) {
+        mySelectedRoadId = theId == null || findRoad(theId) == null ? null : theId;
+        if (myView != null) {
+            myView.showSelectedRoad(mySelectedRoadId);
+        }
+    }
+
+    /**
+     * Returns the name of the selected intersection.
+     *
+     * @return the selected intersection's name, or null if none is selected
+     */
+    public String getSelectedIntersectionId() {
+        return mySelectedIntersectionId;
+    }
+
+    /**
+     * Returns the ID of the selected road.
+     *
+     * @return the selected road's ID, or null if none is selected
+     */
+    public Integer getSelectedRoadId() {
+        return mySelectedRoadId;
     }
 
     // ------------------------------------------------------------------

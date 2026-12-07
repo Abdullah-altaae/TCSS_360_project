@@ -255,6 +255,87 @@ class PlannerControllerTest {
         assertEquals(4, myController.getRoads().size());
     }
 
+    // ---------- selection ----------
+
+    /** Nothing is selected when the controller is created. */
+    @Test
+    void testSelectionStartsEmpty() {
+        assertNull(myController.getSelectedIntersectionId());
+        assertNull(myController.getSelectedRoadId());
+    }
+
+    /** Selecting an intersection on the map stores its name. */
+    @Test
+    void testSelectIntersection() {
+        myController.selectIntersection("B");
+        assertEquals("B", myController.getSelectedIntersectionId());
+    }
+
+    /** Selecting a different intersection replaces the old selection. */
+    @Test
+    void testSelectIntersectionReplaces() {
+        myController.selectIntersection("B");
+        myController.selectIntersection("C");
+        assertEquals("C", myController.getSelectedIntersectionId());
+    }
+
+    /** An unknown intersection name clears the selection. */
+    @Test
+    void testSelectIntersectionUnknownClears() {
+        myController.selectIntersection("B");
+        myController.selectIntersection("Z");
+        assertNull(myController.getSelectedIntersectionId());
+    }
+
+    /** A null intersection name clears the selection. */
+    @Test
+    void testSelectIntersectionNullClears() {
+        myController.selectIntersection("B");
+        myController.selectIntersection(null);
+        assertNull(myController.getSelectedIntersectionId());
+    }
+
+    /** Selecting a road on the map stores its ID. */
+    @Test
+    void testSelectRoad() {
+        myController.selectRoad(2);
+        assertEquals(2, myController.getSelectedRoadId());
+    }
+
+    /** Selecting a different road replaces the old selection. */
+    @Test
+    void testSelectRoadReplaces() {
+        myController.selectRoad(2);
+        myController.selectRoad(0);
+        assertEquals(0, myController.getSelectedRoadId());
+    }
+
+    /** An unknown road ID clears the selection. */
+    @Test
+    void testSelectRoadUnknownClears() {
+        myController.selectRoad(2);
+        myController.selectRoad(99);
+        assertNull(myController.getSelectedRoadId());
+    }
+
+    /** A null road ID clears the selection. */
+    @Test
+    void testSelectRoadNullClears() {
+        myController.selectRoad(2);
+        myController.selectRoad(null);
+        assertNull(myController.getSelectedRoadId());
+    }
+
+    /** Selecting does not block anything or change traffic. */
+    @Test
+    void testSelectionDoesNotChangeConditions() {
+        myController.selectIntersection("B");
+        myController.selectRoad(0);
+        assertFalse(myController.findIntersection("B").isBlocked());
+        assertFalse(myController.findRoad(0).isBlocked());
+        assertEquals(0.0, myController.findRoad(0).getTrafficDelay(), 1e-9);
+    }
+
     // ---------- weather ----------
 
     /** The weather starts clear. */
