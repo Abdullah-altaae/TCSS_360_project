@@ -406,6 +406,56 @@ what i worked on
 ISSUES I HAD
 - the map path was wrong at first, the file was in the data folder
 -  most routes show UNSAFE because SafetyChecker counts every turn, needs fixing in SafetyChecker
+
+week 6/iteration 6
+
+1. OsmMapLoader
+- fixed a bug where load(InputStream) closed the stream even though the
+  javadoc says it doesn't. java's XML reader closes it at the end of the
+  file, so now it reads through a wrapper that ignores close().
+- added OsmMapLoaderTest (53 tests). each test builds a small OSM file in
+  memory and checks what comes out:
+    - bad files (no bounds, broken xml, no drivable roads) throw IOException
+    - intersections are named after their streets, repeats get "(2)", and it
+      falls back to the ref tag ("I 5") or the road type when there's no name
+    - two-way streets become two roads, one-way streets stay one way
+    - private, closed and reversible roads and footpaths are left out
+    - nodes outside the bounds box are cut off
+    - ways split at a speed change are merged into one road
+    - speed limits in mph and km/h, and the defaults when there's no tag
+    - roads keep their curved shape, reversed for the way back
+2. Road
+- added 17 tests to RoadTest: getShape/setShape (copies, bad points),
+  hasDelay, equals/hashCode, and more bad-input checks.
+3. RoutePlanner
+- added 26 tests to RoutePlannerTest: findAlternativeRoutes, normal vs
+  simulated time, getTravelTime, and weather with EnvironmentSimulator
+  (snow can change which route is fastest because traffic delays don't
+  slow down with the weather).
+4. PlannerDashboard
+- Reset View button on the map, View > Reset Map View (Ctrl+0), and
+  double-click still resets.
+- the map fits the actual roads instead of starting at (0, 0), so there's
+  no empty corner.
+- the map now fills the window: it's stretched to fit, and View > Stretch
+  Map to Fill Window turns that off to see the real shape.
+- the safety log is under the map with a bar you can drag to resize or
+  hide it.
+- you can't drag the map off the screen anymore: it stops at its edges,
+  and doesn't move at all when zoomed out.
+- intersection names near the right edge go on the left so they aren't
+  cut off.
+
+ISSUES I HAD
+- the map didn't fill the screen because the Seattle map is tall and
+  narrow and the panel is wide. fixed it by stretching it with an option
+  to turn that off.
+- scrolling fast to zoom made the map disappear, because the zoom used the
+  position from the last time the map was drawn. now it works it out
+  every time you scroll.
+- the stream closing bug only showed up because of the new test.
+
+
 Week 4/Iteration 4
 
 Anjana Virani
