@@ -50,12 +50,13 @@ import model.*;
  * <p>
  * Map colors: blue is the route, orange marks hazards, red marks blocked
  * roads and intersections, a dashed green line shows a safer
- * alternative route, and a purple outline or ring marks the road and
- * intersection selected in the Simulation panel.
+ * alternative route, and a purple ring marks the intersection last chosen
+ * in Route Input or the Simulation panel. A purple outline marks the road
+ * chosen in the Simulation panel while that panel has the focus.
  * </p>
  *
  * @author Anjana Virani
- * @version 29 November 2026
+ * @version 11 December 2026
  */
 public class PlannerDashboard extends JFrame {
 
@@ -238,8 +239,9 @@ public class PlannerDashboard extends JFrame {
                         + "  Orange = hazard (sharp turn, traffic)\n"
                         + "  Red = blocked\n"
                         + "  Dashed green = safer alternative route\n"
-                        + "  Purple = road or intersection selected in the\n"
-                        + "           Simulation panel\n\n"
+                        + "  Purple = intersection last chosen in Route Input\n"
+                        + "           or the Simulation panel, and the road\n"
+                        + "           chosen in the Simulation panel\n\n"
                         + "File > Save Route (Ctrl+S) saves the current route with\n"
                         + "its conditions, travel times and hazards.\n"
                         + "File > Load Route (Ctrl+O) shows saved routes and loads one.\n"
@@ -520,6 +522,10 @@ public class PlannerDashboard extends JFrame {
         if (idArray.length > 1) {
             endBox.setSelectedIndex(idArray.length - 1);
         }
+        startBox.addActionListener(theEvent -> controller.selectPlannerIntersection(
+                (String) startBox.getSelectedItem()));
+        endBox.addActionListener(theEvent -> controller.selectPlannerIntersection(
+                (String) endBox.getSelectedItem()));
 
         final JButton planButton = new JButton("Plan Route");
         planButton.addActionListener(theEvent -> onPlanRoute());
