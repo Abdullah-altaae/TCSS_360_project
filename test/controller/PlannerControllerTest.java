@@ -862,6 +862,64 @@ class PlannerControllerTest {
         assertEquals(2.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
     }
 
+    /** Saving the same route twice with nothing changed saves nothing new. */
+    @Test
+    void testSaveUnchangedRouteTwiceSavesNothingNew() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final List<Road> route = controller.computeRoute("A", "C").getPath();
+        final int first = controller.saveRoute(route);
+        final int runId = controller.getLastSimulationRun().getId();
+        final int second = controller.saveRoute(route);
+        assertEquals(first, second);
+        assertEquals(runId, controller.getLastSimulationRun().getId());
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM routes"), 1e-9);
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+    }
+
+    /** After a restart, saving a route that is already in the database saves nothing new. */
+    @Test
+    void testSaveSameRouteAfterRestart() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final int first = controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final PlannerController restarted =
+                new PlannerController(myMap, myPlanner, mySimulator, myDatabaseUrl);
+        assertTrue(restarted.initializeDatabase());
+        final int second = restarted.saveRoute(restarted.computeRoute("A", "C").getPath());
+        assertEquals(first, second);
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM routes"), 1e-9);
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+    }
+
+    /** Saving a route again after saving a different one reuses the first route. */
+    @Test
+    void testSaveRouteAgainAfterAnotherRoute() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final int first = controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        controller.saveRoute(controller.computeRoute("A", "B").getPath());
+        final int third = controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        assertEquals(first, third);
+        assertEquals(2.0, queryNumber("SELECT COUNT(*) FROM routes"), 1e-9);
+        assertEquals(2.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+    }
+
+    /** A run with the same values but different conditions is saved as a new run. */
+    @Test
+    void testSaveSameValuesDifferentConditionsIsNewRun() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        final List<Road> route = controller.computeRoute("A", "C").getPath();
+        final int routeId = controller.saveRoute(route);
+        controller.setIntersectionBlocked("H", true);
+        controller.saveRoute(route);
+
+        final List<RunSummary> runs = controller.getRunSummaries(routeId);
+        assertEquals(2, runs.size());
+        assertEquals(runs.get(0).weather(), runs.get(1).weather());
+        assertEquals(runs.get(0).safetyRating(), runs.get(1).safetyRating());
+        assertEquals(runs.get(0).simulatedTime(), runs.get(1).simulatedTime(), 1e-9);
+        assertEquals(0, runs.get(0).conditionCount());
+        assertEquals(1, runs.get(1).conditionCount());
+    }
+
     // ---------- database: storing routes and runs ----------
 
     /** Storing a route before one is planned is an error. */

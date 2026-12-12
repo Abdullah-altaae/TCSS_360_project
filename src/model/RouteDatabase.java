@@ -377,6 +377,71 @@ public class RouteDatabase {
     }
 
     /**
+     * Finds a saved route that has the same start, end, path and distance.
+     *
+     * @param theStartNode the name of the starting intersection
+     * @param theEndNode the name of the ending intersection
+     * @param thePath the path of the route
+     * @param theDistance the total distance of the route
+     * @return the ID of the matching route, or {@link Route#UNSAVED_ID} if there is none
+     * @throws SQLException if the routes cannot be read
+     */
+    public int findMatchingRoute(final String theStartNode, final String theEndNode,
+                                 final String thePath, final double theDistance)
+            throws SQLException {
+        final String sql = "SELECT route_id FROM routes WHERE start_node = ? AND end_node = ?"
+                + " AND path = ? AND distance = ? ORDER BY route_id LIMIT 1";
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, theStartNode);
+            pstmt.setString(2, theEndNode);
+            pstmt.setString(3, thePath);
+            pstmt.setDouble(4, theDistance);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                return rs.next() ? rs.getInt("route_id") : Route.UNSAVED_ID;
+            }
+        }
+    }
+
+    /**
+     * Finds the saved simulation runs of a route that have the same traffic,
+     * weather, safety rating, times and hazard types as the given run. Their
+     * RouteConditions are not compared here.
+     *
+     * @param theRun the run to look for
+     * @param theRoute the saved route the run belongs to
+     * @return the IDs of the matching runs, oldest first, which is empty if there are none
+     * @throws NullPointerException if theRun or theRoute is null
+     * @throws SQLException if the runs cannot be read
+     */
+    public List<Integer> findMatchingSimulationRunIds(final SimulationRun theRun,
+                                                      final Route theRoute) throws SQLException {
+        Objects.requireNonNull(theRun, "simulation run must not be null");
+        Objects.requireNonNull(theRoute, "route must not be null");
+        final String sql = "SELECT sim_id FROM simulation_runs WHERE route_id = ?"
+                + " AND average_traffic = ? AND weather = ? AND safety_rating = ?"
+                + " AND normal_time = ? AND simulated_time = ? AND hazard_types = ?"
+                + " ORDER BY sim_id";
+        final List<Integer> ids = new ArrayList<>();
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setInt(1, theRoute.getId());
+            pstmt.setDouble(2, theRun.getAverageTraffic());
+            pstmt.setString(3, theRun.getWeather().name());
+            pstmt.setInt(4, theRun.getSafetyRating());
+            pstmt.setDouble(5, theRun.getNormalTime());
+            pstmt.setDouble(6, theRun.getSimulatedTime());
+            pstmt.setString(7, hazardTypesToText(theRun.getHazards()));
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getInt("sim_id"));
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
      * Replaces all of a simulation run's RouteConditions with the given ones, using
      * the caller's connection so it is part of the caller's transaction.
      *

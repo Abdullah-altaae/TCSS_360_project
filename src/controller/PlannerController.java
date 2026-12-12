@@ -451,9 +451,9 @@ public class PlannerController {
     /**
      * Saves a route to the database together with one simulation run under the
      * current conditions (weather, average traffic, safety score, normal and
-     * simulated travel times) and every hazard found on it. If the route is
-     * the same as the last route and that one is already saved, it is not
-     * saved again; only a new simulation run is added for it.
+     * simulated travel times) and every hazard found on it. A route or run
+     * that is already in the database with exactly the same values is not
+     * saved again.
      *
      * @param theRoute the route to save
      * @return the saved route's database ID
@@ -463,6 +463,20 @@ public class PlannerController {
      * @throws SQLException if the route cannot be saved
      */
     public int saveRoute(final List<Road> theRoute) throws SQLException {
+        return saveRouteAndRun(theRoute).routeId();
+    }
+
+    /**
+     * Saves a route and one simulation run, the same way as {@link #saveRoute(List)}.
+     *
+     * @param theRoute the route to save
+     * @return the saved route and run IDs and what happened to each
+     * @throws IllegalStateException if the database is not ready
+     * @throws IllegalArgumentException if theRoute is empty
+     * @throws NullPointerException if theRoute is null
+     * @throws SQLException if the route or run cannot be saved
+     */
+    public SaveOutcome saveRouteAndRun(final List<Road> theRoute) throws SQLException {
         requireDatabase();
         Objects.requireNonNull(theRoute, "route must not be null");
         if (theRoute.isEmpty()) {
@@ -473,14 +487,15 @@ public class PlannerController {
         if (myLastRoute == null || routeChanged(myLastRoute, route)) {
             myLastRoute = route;
         }
-        storeRoute();
+        final SaveResult routeResult = storeRoute();
         myLastSimulationRun = new SimulationRun(myLastRoute,
                 mySimulator.averageTrafficIntensity(myLastRoute), mySimulator.getWeather(),
                 mySafetyChecker.hazardCounts(myLastRoute), mySafetyChecker.getRouteConditions(),
                 mySafetyChecker.calculateSafetyRating(theRoute),
                 getNormalTime(theRoute), getSimulatedTime(theRoute));
-        storeSimulationRun();
-        return myLastRoute.getId();
+        final SaveResult runResult = storeSimulationRun();
+        return new SaveOutcome(myLastRoute.getId(), myLastSimulationRun.getId(),
+                routeResult, runResult);
     }
 
     /**
@@ -497,15 +512,33 @@ public class PlannerController {
             return;
         }
         try {
-            final int id = saveRoute(myLastRoute.getPath());
-            myView.showMessage("Route saved as #" + id + " ("
-                    + myLastRoute.getStart() + " -> " + myLastRoute.getEnd()
-                    + ", weather " + getWeather() + ").");
+            myView.showMessage(saveMessage(saveRouteAndRun(myLastRoute.getPath())));
         } catch (final SQLException ex) {
             myView.showError("Could not save the route: " + ex.getMessage()
                     + ". If the database file was made by an older version of the "
                     + "program, delete it and restart.");
         }
+    }
+
+    /**
+     * Returns the message shown after File &gt; Save Route.
+     *
+     * @param theOutcome what happened when the route and run were saved
+     * @return the message to show
+     */
+    private String saveMessage(final SaveOutcome theOutcome) {
+        final String details = " (" + myLastRoute.getStart() + " -> " + myLastRoute.getEnd()
+                + ", weather " + getWeather() + ").";
+        if (theOutcome.routeResult() == SaveResult.SAVED) {
+            return "Route saved as #" + theOutcome.routeId()
+                    + " with run #" + theOutcome.runId() + details;
+        }
+        if (theOutcome.runResult() == SaveResult.NO_CHANGES) {
+            return "Already saved as route #" + theOutcome.routeId()
+                    + ", run #" + theOutcome.runId() + details;
+        }
+        return "Run #" + theOutcome.runId() + " saved to route #" + theOutcome.routeId() + details;
+        // Saved Route adds a new SimulationRun, to reflect updated simulation conditions.
     }
 
     /**
@@ -528,6 +561,17 @@ public class PlannerController {
         /** The object was already saved and matched the database, so nothing was written. */
         NO_CHANGES
     }
+
+    /**
+     * What happened when a route and its simulation run were saved.
+     *
+     * @param routeId the saved route's ID
+     * @param runId the saved run's ID
+     * @param routeResult what happened to the route
+     * @param runResult what happened to the run
+     */
+    public record SaveOutcome(int routeId, int runId, SaveResult routeResult,
+                              SaveResult runResult) { }
 
     /**
      * Sets the route currently shown to the user, for example after a saved
@@ -570,10 +614,11 @@ public class PlannerController {
     }
 
     /**
-     * Saves the last planned route. A new route is inserted, and a saved
-     * route is updated only if it differs from the database copy.
+     * Saves the last planned route. If the database already has a route with
+     * the same start, end, path and distance, that route's ID is used and
+     * nothing is written.
      *
-     * @return whether the route was saved, updated or unchanged
+     * @return whether the route was saved or was already saved
      * @throws IllegalStateException if there is no route to save
      * @throws SQLException if the database cannot be read or written
      */
@@ -589,6 +634,12 @@ public class PlannerController {
                 return SaveResult.NO_CHANGES;
             }
         }
+        final int matchingId = myDatabase.findMatchingRoute(route.getStart(), route.getEnd(),
+                route.getPathString(), route.getDistance());
+        if (matchingId != Route.UNSAVED_ID) {
+            myLastRoute = route.withId(matchingId);
+            return SaveResult.NO_CHANGES;
+        }
         final int routeId = myDatabase.saveRoute(route.getStart(), route.getEnd(),
                 route.getPathString(), route.getDistance());
         myLastRoute = route.withId(routeId);
@@ -597,10 +648,11 @@ public class PlannerController {
 
     /**
      * Saves the last simulation run and its RouteConditions. A new run is inserted
-     * with its RouteConditions, and a saved run is updated only if it or its RouteConditions
-     * differ from the database copy. The run and its RouteConditions are always
-     * written together in one transaction, and the run keeps the hazards it was
-     * created with. The run's route must be saved first.
+     * unless the route already has an identical saved run, in which case that
+     * run's ID is used and nothing is written. A saved run is updated only if it
+     * or its RouteConditions differ from the database copy. The run and its
+     * RouteConditions are always written together in one transaction, and the
+     * run keeps the hazards it was created with. The run's route must be saved first.
      * This method does not touch the view, so it can be unit tested.
      *
      * @return whether the run was saved, updated or unchanged
@@ -618,6 +670,11 @@ public class PlannerController {
         final Route savedRoute = findSavedRoute(run.getRoute());
 
         if (!run.isSaved()) {
+            final SimulationRun matchingRun = findMatchingSavedRun(run, savedRoute);
+            if (matchingRun != null) {
+                myLastSimulationRun = matchingRun;
+                return SaveResult.NO_CHANGES;
+            }
             myLastSimulationRun = myDatabase.saveSimulationRun(run, savedRoute);
             return SaveResult.SAVED;
         }
@@ -630,6 +687,26 @@ public class PlannerController {
         }
         myLastSimulationRun = myDatabase.updateSimulationRun(run, savedRoute);
         return SaveResult.UPDATED;
+    }
+
+    /**
+     * Looks for a saved run of the route that is identical to the given run,
+     * including its RouteConditions.
+     *
+     * @param theRun the unsaved run to look for
+     * @param theSavedRoute the saved route the run belongs to
+     * @return a copy of theRun with the matching run's ID, or null if there is no match
+     * @throws SQLException if the database cannot be read
+     */
+    private SimulationRun findMatchingSavedRun(final SimulationRun theRun,
+                                               final Route theSavedRoute) throws SQLException {
+        for (final int simId : myDatabase.findMatchingSimulationRunIds(theRun, theSavedRoute)) {
+            final List<RouteCondition> stored = myDatabase.loadRouteConditionssForSimulationRun(simId);
+            if (!routeConditionsChanged(stored, theRun.getRouteConditions())) {
+                return theRun.withSavedData(simId, theSavedRoute, theRun.getHazards(), stored);
+            }
+        }
+        return null;
     }
 
     /**

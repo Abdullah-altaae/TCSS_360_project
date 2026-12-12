@@ -329,6 +329,48 @@ class RouteDatabaseTest {
         assertTrue(myDatabase.getRunSummaries(savedRoute().getId()).isEmpty());
     }
 
+    // ---------- finding duplicates ----------
+
+    /** A route with the same start, end, path and distance is found. */
+    @Test
+    void testFindMatchingRoute() throws SQLException {
+        final int id = myDatabase.saveRoute("A", "C", "0,2", 2.0);
+        assertEquals(id, myDatabase.findMatchingRoute("A", "C", "0,2", 2.0));
+    }
+
+    /** A route that differs in any column is not found. */
+    @Test
+    void testFindMatchingRouteNoMatch() throws SQLException {
+        assertEquals(Route.UNSAVED_ID, myDatabase.findMatchingRoute("A", "C", "0,2", 2.0));
+        myDatabase.saveRoute("A", "C", "0,2", 2.0);
+        assertEquals(Route.UNSAVED_ID, myDatabase.findMatchingRoute("B", "C", "0,2", 2.0));
+        assertEquals(Route.UNSAVED_ID, myDatabase.findMatchingRoute("A", "B", "0,2", 2.0));
+        assertEquals(Route.UNSAVED_ID, myDatabase.findMatchingRoute("A", "C", "0", 2.0));
+        assertEquals(Route.UNSAVED_ID, myDatabase.findMatchingRoute("A", "C", "0,2", 2.5));
+    }
+
+    /** A run with the same values on the same route is found. */
+    @Test
+    void testFindMatchingSimulationRunIds() throws SQLException {
+        final Route route = savedRoute();
+        final SimulationRun saved =
+                myDatabase.saveSimulationRun(newRun(route, List.of()), route);
+        assertEquals(List.of(saved.getId()),
+                myDatabase.findMatchingSimulationRunIds(newRun(route, List.of()), route));
+    }
+
+    /** A run with a different weather is not found. */
+    @Test
+    void testFindMatchingSimulationRunIdsNoMatch() throws SQLException {
+        final Route route = savedRoute();
+        final SimulationRun saved =
+                myDatabase.saveSimulationRun(newRun(route, List.of()), route);
+        final SimulationRun snowy = new SimulationRun(route, saved.getAverageTraffic(),
+                WeatherCondition.SNOWY, saved.getHazards(), List.of(),
+                saved.getSafetyRating(), saved.getNormalTime(), saved.getSimulatedTime());
+        assertTrue(myDatabase.findMatchingSimulationRunIds(snowy, route).isEmpty());
+    }
+
     /**
      * Saves the route A to C (roads 0 and 2) and returns it with its new ID.
      *
