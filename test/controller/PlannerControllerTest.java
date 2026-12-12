@@ -36,7 +36,7 @@ import model.EnvironmentSimulator.WeatherCondition;
  * </p>
  *
  * @author Anjana Virani
- * @version 29 November 2026
+ * @version 11 December 2026
  */
 class PlannerControllerTest {
 
@@ -335,6 +335,45 @@ class PlannerControllerTest {
         assertFalse(myController.findIntersection("B").isBlocked());
         assertFalse(myController.findRoad(0).isBlocked());
         assertEquals(0.0, myController.findRoad(0).getTrafficDelay(), 1e-9);
+    }
+
+    /** A Route Input pick is shown and the road is hidden. */
+    @Test
+    void testPlannerSelectionHidesRoad() {
+        myController.selectRoad(0);
+        myController.selectPlannerIntersection("C");
+        assertEquals(PlannerController.SelectionFocus.ROUTE_INPUT, myController.getFocus());
+        assertEquals("C", myController.getShownIntersectionId());
+        assertNull(myController.getShownRoadId());
+        assertEquals(0, myController.getSelectedRoadId());
+    }
+
+    /** Picking a road in the Simulation panel shows its picks again. */
+    @Test
+    void testSimulationSelectionComesBack() {
+        myController.selectIntersection("B");
+        myController.selectPlannerIntersection("C");
+        myController.selectRoad(0);
+        assertEquals("B", myController.getShownIntersectionId());
+        assertEquals(0, myController.getShownRoadId());
+    }
+
+    /** An unknown Route Input name shows nothing. */
+    @Test
+    void testPlannerSelectionUnknownClears() {
+        myController.selectPlannerIntersection("C");
+        myController.selectPlannerIntersection("Z");
+        assertNull(myController.getShownIntersectionId());
+    }
+
+    /** Blocking moves the focus back to the Simulation panel. */
+    @Test
+    void testBlockReturnsFocus() {
+        myController.selectIntersection("B");
+        myController.selectPlannerIntersection("C");
+        myController.setIntersectionBlocked("B", true);
+        assertEquals(PlannerController.SelectionFocus.SIMULATION, myController.getFocus());
+        assertEquals("B", myController.getShownIntersectionId());
     }
 
     // ---------- weather ----------

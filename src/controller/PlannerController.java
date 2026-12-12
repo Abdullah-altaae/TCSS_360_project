@@ -40,9 +40,14 @@ import view.PlannerDashboard;
  * When a database URL is given, routes can be saved together with a
  * simulation run and its hazards ({@link RouteDatabase}).
  * </p>
+ * <p>
+ * The map highlights the selection of whichever panel was used last: the
+ * Simulation panel's intersection and road, or the intersection last
+ * chosen in Route Input.
+ * </p>
  *
  * @author Anjana Virani
- * @version 29 November 2026
+ * @version 11 December 2026
  */
 public class PlannerController {
 
@@ -108,6 +113,12 @@ public class PlannerController {
 
     /** The ID of the road selected in the view, or null if none. */
     private Integer mySelectedRoadId;
+
+    /** The intersection last chosen in Route Input, or null if none. */
+    private String myPlannerIntersectionId;
+
+    /** Which panel's selection the map shows. */
+    private SelectionFocus myFocus = SelectionFocus.SIMULATION;
 
     /**
      * Creates a controller for the given map, route planner and simulator
@@ -238,30 +249,48 @@ public class PlannerController {
     // Selection
     // ------------------------------------------------------------------
 
+    /** The panel whose selection the map shows. */
+    public enum SelectionFocus {
+        /** The Simulation panel's intersection and road. */
+        SIMULATION,
+        /** The intersection last chosen in Route Input, with no road. */
+        ROUTE_INPUT
+    }
+
     /**
-     * Selects an intersection and tells the view to highlight it. A null or
-     * unknown name clears the selection.
+     * Selects an intersection from the Simulation panel and moves the focus
+     * there. A null or unknown name clears the selection.
      *
      * @param theId the name of the intersection, or null for none
      */
     public void selectIntersection(final String theId) {
         mySelectedIntersectionId = findIntersection(theId) == null ? null : theId;
-        if (myView != null) {
-            myView.showSelectedIntersection(mySelectedIntersectionId);
-        }
+        myFocus = SelectionFocus.SIMULATION;
+        showSelection();
     }
 
     /**
-     * Selects a road and tells the view to highlight it. A null or unknown
-     * ID clears the selection.
+     * Selects a road from the Simulation panel and moves the focus there. A
+     * null or unknown ID clears the selection.
      *
      * @param theId the ID of the road, or null for none
      */
     public void selectRoad(final Integer theId) {
         mySelectedRoadId = theId == null || findRoad(theId) == null ? null : theId;
-        if (myView != null) {
-            myView.showSelectedRoad(mySelectedRoadId);
-        }
+        myFocus = SelectionFocus.SIMULATION;
+        showSelection();
+    }
+
+    /**
+     * Selects an intersection from the Route Input Start or End box and
+     * moves the focus there. A null or unknown name clears the selection.
+     *
+     * @param theId the name of the intersection, or null for none
+     */
+    public void selectPlannerIntersection(final String theId) {
+        myPlannerIntersectionId = findIntersection(theId) == null ? null : theId;
+        myFocus = SelectionFocus.ROUTE_INPUT;
+        showSelection();
     }
 
     /**
@@ -280,6 +309,55 @@ public class PlannerController {
      */
     public Integer getSelectedRoadId() {
         return mySelectedRoadId;
+    }
+
+    /**
+     * Returns the name of the intersection last chosen in Route Input.
+     *
+     * @return the intersection's name, or null if none is selected
+     */
+    public String getPlannerIntersectionId() {
+        return myPlannerIntersectionId;
+    }
+
+    /**
+     * Returns the panel whose selection the map shows.
+     *
+     * @return the current focus
+     */
+    public SelectionFocus getFocus() {
+        return myFocus;
+    }
+
+    /**
+     * Returns the name of the intersection the map highlights.
+     *
+     * @return the focused panel's intersection, or null if none
+     */
+    public String getShownIntersectionId() {
+        return myFocus == SelectionFocus.ROUTE_INPUT
+                ? myPlannerIntersectionId : mySelectedIntersectionId;
+    }
+
+    /**
+     * Returns the ID of the road the map highlights. No road is shown while
+     * Route Input has the focus.
+     *
+     * @return the selected road's ID, or null if none is shown
+     */
+    public Integer getShownRoadId() {
+        return myFocus == SelectionFocus.ROUTE_INPUT ? null : mySelectedRoadId;
+    }
+
+    /**
+     * Tells the view which intersection and road to highlight. Does nothing
+     * if no view has been set.
+     */
+    private void showSelection() {
+        if (myView != null) {
+            myView.showSelectedIntersection(getShownIntersectionId());
+            myView.showSelectedRoad(getShownRoadId());
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1263,7 +1341,8 @@ public class PlannerController {
     }
 
     /**
-     * Blocks or unblocks an intersection.
+     * Blocks or unblocks an intersection and moves the selection focus back
+     * to the Simulation panel.
      *
      * @param theId the name of the intersection
      * @param theBlocked true to block it, false to unblock it
@@ -1279,6 +1358,8 @@ public class PlannerController {
         } else {
             mySimulator.unblockIntersection(intersection);
         }
+        myFocus = SelectionFocus.SIMULATION;
+        showSelection();
         conditionsChanged("Intersection " + theId
                 + (theBlocked ? " blocked." : " unblocked."));
     }
