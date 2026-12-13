@@ -626,6 +626,34 @@ public class SafetyCheckerTest {
         assertEquals("1", trafficDelayRoadId);
     }
 
+    /**
+     * Tests that getRouteConditions saves an active obstacle as an obstacle
+     * condition, not as a blocked road, and skips removed obstacles.
+     */
+    @Test void testGetRouteConditionsObstacle() {
+        Road road = new Road(1, "A", "B", 10.0, 60.0);
+        List<Intersection> intersections = new ArrayList<>();
+        intersections.add(new Intersection("A", 0, 0, false));
+        intersections.add(new Intersection("B", 10, 0, false));
+        List<Road> roads = new ArrayList<>();
+        roads.add(road);
+
+        myMapGraph = new MapGraph(intersections, roads);
+        mySimulator = new EnvironmentSimulator(myMapGraph);
+        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
+        RoadObstacle debris = new RoadObstacle(road, RoadObstacle.ObstacleType.DEBRIS);
+        mySimulator.addRoadObstacle(debris);
+        mySimulator.removeRoadObstacle(debris);
+        mySimulator.addRoadObstacle(new RoadObstacle(road, RoadObstacle.ObstacleType.ACCIDENT));
+
+        List<RouteCondition> conditions = mySafetyChecker.getRouteConditions();
+
+        assertTrue(road.isBlocked());
+        assertEquals(1, conditions.size());
+        assertEquals(RouteCondition.ConditionType.OBSTACLE_ACCIDENT, conditions.get(0).getType());
+        assertEquals("1", conditions.get(0).getLocationId());
+    }
+
 
 
     /**

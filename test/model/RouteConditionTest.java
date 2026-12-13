@@ -2,6 +2,7 @@ package model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -145,5 +146,19 @@ class RouteConditionTest {
                 RouteCondition.ConditionType.BLOCKED_INTERSECTION.getLocationKind());
         assertEquals("Road", RouteCondition.ConditionType.BLOCKED_ROAD.getLocationKind());
         assertEquals("Road", RouteCondition.ConditionType.TRAFFIC_DELAY.getLocationKind());
+    }
+
+    /** Each obstacle type has a matching road condition type, and other types have none. */
+    @Test
+    void testObstacleConditionTypes() {
+        for (final RoadObstacle.ObstacleType obstacle : RoadObstacle.ObstacleType.values()) {
+            final RouteCondition.ConditionType type =
+                    RouteCondition.ConditionType.forObstacle(obstacle);
+            assertEquals(obstacle, type.getObstacleType());
+            assertEquals("Road", type.getLocationKind());
+        }
+        assertNull(RouteCondition.ConditionType.BLOCKED_ROAD.getObstacleType());
+        assertThrows(NullPointerException.class,
+                () -> RouteCondition.ConditionType.forObstacle(null));
     }
 }

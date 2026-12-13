@@ -1,5 +1,6 @@
 package model;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Objects;
@@ -133,8 +134,9 @@ public class SafetyChecker {
 
     /**
      * Returns every condition the user has set on the map: blocked
-     * intersections, blocked roads, and roads with a traffic delay.
-     * Traffic delays are rounded to whole minutes.
+     * intersections, blocked roads, roads with a traffic delay, and active
+     * road obstacles. A road blocked by an obstacle is saved as the obstacle,
+     * not as a blocked road. Traffic delays are rounded to whole minutes.
      *
      * @return the current route conditions, or an empty list if none are set
      */
@@ -146,9 +148,23 @@ public class SafetyChecker {
                         RouteCondition.ConditionType.BLOCKED_INTERSECTION));
             }
         }
+        final List<RoadObstacle> obstacles = new ArrayList<>();
+        for (final RoadObstacle obstacle : myEnvironmentSimulator.getRoadObstacles()) {
+            if (obstacle.isActive()) {
+                obstacles.add(obstacle);
+            }
+        }
+        // Sorted by type so the same obstacles always give the same list.
+        obstacles.sort(Comparator.comparing(RoadObstacle::getObstacleType));
         for (final Road road : myMapGraph.getRoads()) {
             final String roadId = String.valueOf(road.getId());
-            if (road.isBlocked()) {
+            boolean hasObstacle = false;
+            for (final RoadObstacle obstacle : obstacles) {
+                if (obstacle.getRoad().equals(road)) {
+                    hasObstacle = true;
+                }
+            }
+            if (road.isBlocked() && !hasObstacle) {
                 conditions.add(new RouteCondition(roadId, 0,
                         RouteCondition.ConditionType.BLOCKED_ROAD));
             }
@@ -157,6 +173,12 @@ public class SafetyChecker {
                 if (minutes > 0) {
                     conditions.add(new RouteCondition(roadId, minutes,
                             RouteCondition.ConditionType.TRAFFIC_DELAY));
+                }
+            }
+            for (final RoadObstacle obstacle : obstacles) {
+                if (obstacle.getRoad().equals(road)) {
+                    conditions.add(new RouteCondition(roadId, 0,
+                            RouteCondition.ConditionType.forObstacle(obstacle.getObstacleType())));
                 }
             }
         }

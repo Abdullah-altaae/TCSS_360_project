@@ -885,6 +885,10 @@ public class PlannerController {
                 mySimulator.blockIntersection(requireIntersection(condition.getLocationId()));
             } else if (condition.getType() == RouteCondition.ConditionType.BLOCKED_ROAD) {
                 mySimulator.blockRoad(requireRoad(Integer.parseInt(condition.getLocationId())));
+            } else if (condition.getType().getObstacleType() != null) {
+                mySimulator.addRoadObstacle(new RoadObstacle(
+                        requireRoad(Integer.parseInt(condition.getLocationId())),
+                        condition.getType().getObstacleType()));
             } else {
                 applyTrafficDelay(requireRoad(Integer.parseInt(condition.getLocationId())),
                         condition.getDelay());
