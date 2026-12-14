@@ -7,6 +7,12 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for the EnvironmentSimulator class.
+ *
+ * @author Allia Hussain
+ * @version 4 December 2026
+ */
 class EnvironmentSimulatorTest {
     private MapGraph myGraph;
     private EnvironmentSimulator mySimulator;
