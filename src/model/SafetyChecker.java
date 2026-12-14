@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Checks the safety of routes by identifying potential hazards,
- * blocked intersections, blocked roads, sharp turns,
- * and environmental risks.
- * Calculates a numerical safety rating for routes.
+ *
+ * Evaluates route safety by identifying potential hazards, including
+ * blocked roads, blocked intersections, sharp turns, and environmental
+ * risks such as heavy traffic, rain, and snow. Calculates safety penalties
+ * and assigns each route a numerical safety score and rating.
+ *
  *
  * @author Allia Hussain
  * @version 14 November 2026
@@ -75,7 +77,7 @@ public class SafetyChecker {
         if (theRoads.isEmpty()) {
             return intersections;
         }
-        Road firstRoad = theRoads.get(0);
+        Road firstRoad = theRoads.getFirst();
         String name = firstRoad.getStart();
 
         for (Intersection intersection : myMapGraph.getIntersections()) {

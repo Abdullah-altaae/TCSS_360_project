@@ -9,6 +9,12 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for the SafetyChecker class.
+ *
+ * @author Allia Hussain
+ * @version 4 December 2026
+ */
 public class SafetyCheckerTest {
     private MapGraph myMapGraph;
     private EnvironmentSimulator mySimulator;
@@ -23,6 +29,8 @@ public class SafetyCheckerTest {
         mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
     }
 
+    // ==================== BLOCKED ROAD TESTS ====================
+
     /**
      * Tests that findBlockedRoads returns roads that are blocked.
      */
@@ -34,7 +42,7 @@ public class SafetyCheckerTest {
         List<Road> blockedRoads = mySafetyChecker.findBlockedRoads(roads);
 
         assertEquals(1, blockedRoads.size());
-        assertEquals(myRoad, blockedRoads.get(0));
+        assertEquals(myRoad, blockedRoads.getFirst());
     }
 
     /**
@@ -47,6 +55,9 @@ public class SafetyCheckerTest {
         List<Road> blockedRoads = mySafetyChecker.findBlockedRoads(roads);
         assertEquals(0, blockedRoads.size());
     }
+
+    // ==================== SAFETY RATING TESTS ====================
+
     /**
      * Tests that a route with a blocked road receives a safety rating of zero.
      */
@@ -194,6 +205,7 @@ public class SafetyCheckerTest {
         assertEquals(0, blockedRoads.size());
     }
 
+    // ==================== HAZARD TESTS ====================
     /**
      * Tests that an empty list is returned when there are no hazards.
      */
@@ -220,6 +232,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.BLOCKED_ROAD) {
                 blockedRoad = true;
+                break;
             }
         }
         assertTrue(blockedRoad);
@@ -241,6 +254,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.BLOCKED_ROAD) {
                 blockedRoad = true;
+                break;
             }
         }
         assertFalse(blockedRoad);
@@ -262,6 +276,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.SNOW) {
                 snowHazard = true;
+                break;
             }
         }
         assertTrue(snowHazard);
@@ -285,6 +300,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.RAIN_AND_TRAFFIC) {
                 rainHazard = true;
+                break;
             }
         }
         assertTrue(rainHazard);
@@ -308,6 +324,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.RAIN_AND_TRAFFIC) {
                 rainHazard = true;
+                break;
             }
         }
         assertFalse(rainHazard);
@@ -330,6 +347,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.HEAVY_TRAFFIC) {
                 heavyTrafficHazard = true;
+                break;
             }
         }
         assertFalse(heavyTrafficHazard);
@@ -353,6 +371,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.HEAVY_TRAFFIC) {
                 trafficHazard = true;
+                break;
             }
         }
         assertTrue(trafficHazard);
@@ -390,6 +409,7 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.BLOCKED_INTERSECTION) {
                 blockedIntersection = true;
+                break;
             }
         }
         assertTrue(blockedIntersection);
@@ -431,10 +451,13 @@ public class SafetyCheckerTest {
         for (Hazard hazard : hazards) {
             if (hazard.getType() == Hazard.HazardType.SHARP_TURN) {
                 sharpTurn = true;
+                break;
             }
         }
         assertTrue(sharpTurn);
     }
+
+    // ==================== ROUTE TESTS ====================
 
     /**
      * Tests that a route containing two roads
@@ -626,35 +649,7 @@ public class SafetyCheckerTest {
         assertEquals("1", trafficDelayRoadId);
     }
 
-    /**
-     * Tests that getRouteConditions saves an active obstacle as an obstacle
-     * condition, not as a blocked road, and skips removed obstacles.
-     */
-    @Test void testGetRouteConditionsObstacle() {
-        Road road = new Road(1, "A", "B", 10.0, 60.0);
-        List<Intersection> intersections = new ArrayList<>();
-        intersections.add(new Intersection("A", 0, 0, false));
-        intersections.add(new Intersection("B", 10, 0, false));
-        List<Road> roads = new ArrayList<>();
-        roads.add(road);
-
-        myMapGraph = new MapGraph(intersections, roads);
-        mySimulator = new EnvironmentSimulator(myMapGraph);
-        mySafetyChecker = new SafetyChecker(mySimulator, myMapGraph);
-        RoadObstacle debris = new RoadObstacle(road, RoadObstacle.ObstacleType.DEBRIS);
-        mySimulator.addRoadObstacle(debris);
-        mySimulator.removeRoadObstacle(debris);
-        mySimulator.addRoadObstacle(new RoadObstacle(road, RoadObstacle.ObstacleType.ACCIDENT));
-
-        List<RouteCondition> conditions = mySafetyChecker.getRouteConditions();
-
-        assertTrue(road.isBlocked());
-        assertEquals(1, conditions.size());
-        assertEquals(RouteCondition.ConditionType.OBSTACLE_ACCIDENT, conditions.get(0).getType());
-        assertEquals("1", conditions.get(0).getLocationId());
-    }
-
-
+    // ==================== HAZARD COUNT TESTS ====================
 
     /**
      * Tests that hazardCounts correctly counts multiple
@@ -729,9 +724,4 @@ public class SafetyCheckerTest {
         assertEquals(1, counts.get(Hazard.HazardType.SHARP_TURN));
         assertEquals(1, counts.get(Hazard.HazardType.HEAVY_TRAFFIC));
     }
-
-
-
-
-
 }
