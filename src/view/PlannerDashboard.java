@@ -99,6 +99,12 @@ public class PlannerDashboard extends JFrame {
     /** Label that shows the current route's safety rating. */
     private JLabel mySafetyLabel;
 
+    /** Button that switches to the next route between the same start and end. */
+    private JButton mySwitchRouteButton;
+
+    /** Label that shows which route option is shown, like "Route 1 of 3". */
+    private JLabel myRouteOptionLabel;
+
     /** Text area that shows route details, hazards and errors. */
     private JTextArea logArea;
 
@@ -559,6 +565,14 @@ public class PlannerDashboard extends JFrame {
         panel.add(endBox);
         panel.add(planButton);
 
+        mySwitchRouteButton = new JButton("Switch Route");
+        mySwitchRouteButton.setToolTipText("Show another route between the same start and end");
+        mySwitchRouteButton.setEnabled(false);
+        mySwitchRouteButton.addActionListener(theEvent -> controller.switchRoute());
+        panel.add(mySwitchRouteButton);
+        myRouteOptionLabel = new JLabel(" ");
+        panel.add(myRouteOptionLabel);
+
         mySafetyLabel = new JLabel(" ");
         mySafetyLabel.setFont(mySafetyLabel.getFont().deriveFont(Font.BOLD, 14f));
         panel.add(Box.createHorizontalStrut(20));
@@ -745,6 +759,24 @@ public class PlannerDashboard extends JFrame {
         mapPanel.setRoute(new ArrayList<>());
         mapPanel.setSafety(Set.of(), Set.of(), List.of());
         mySafetyLabel.setText(" ");
+    }
+
+    /**
+     * Shows which route option is on the map and turns the "Switch Route"
+     * button on only when there is another route to switch to.
+     *
+     * @param theIndex the index of the shown route, starting at 0
+     * @param theCount how many routes there are, or 0 if none is planned
+     */
+    public void showRouteOptions(final int theIndex, final int theCount) {
+        mySwitchRouteButton.setEnabled(theCount > 1);
+        if (theCount > 1) {
+            myRouteOptionLabel.setText("Route " + (theIndex + 1) + " of " + theCount);
+        } else if (theCount == 1) {
+            myRouteOptionLabel.setText("Only route");
+        } else {
+            myRouteOptionLabel.setText(" ");
+        }
     }
 
     /**

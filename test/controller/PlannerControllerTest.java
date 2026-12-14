@@ -515,6 +515,18 @@ class PlannerControllerTest {
         assertTrue(report.getWarnings().get(0).contains("Snow"));
     }
 
+    /** Rain with no traffic is reported as a hazard and lowers the score. */
+    @Test
+    void testCheckSafetyRain() {
+        final List<Road> route = myController.computeRoute("A", "C").getPath();
+        final int clearScore = myController.checkSafety(route).getScore();
+        myController.setWeather(WeatherCondition.RAINY);
+        final PlannerController.SafetyReport report = myController.checkSafety(route);
+        assertTrue(report.getScore() < clearScore);
+        assertTrue(report.hasHazards());
+        assertTrue(report.getWarnings().get(0).contains("Rain"));
+    }
+
     /** A blocked road on the route makes it UNSAFE and is marked by ID. */
     @Test
     void testCheckSafetyBlockedRoad() {

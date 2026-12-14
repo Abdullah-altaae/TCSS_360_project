@@ -54,6 +54,9 @@ public class PlannerController {
     /** How many routes to ask the planner for when looking for a safer one. */
     private static final int ALTERNATIVES_TO_CHECK = 3;
 
+    /** The most routes the user can switch between for one start and end. */
+    private static final int ROUTE_OPTIONS = 3;
+
     /**
      * The traffic delay, in minutes, that counts as the heaviest traffic
      * (intensity 1.0). A 10 minute delay is intensity 0.5.
@@ -104,6 +107,12 @@ public class PlannerController {
 
     /** The last route shown to the user, or null. */
     private Route myLastRoute;
+
+    /** The routes the user can switch between, fastest first. */
+    private List<List<Road>> myRouteOptions = new ArrayList<>();
+
+    /** The index in myRouteOptions of the route being shown. */
+    private int myRouteIndex;
 
     /** The last simulation run that was created or saved, or null. */
     private SimulationRun myLastSimulationRun;
@@ -438,26 +447,87 @@ public class PlannerController {
             throw new IllegalStateException("setView must be called before planRoute");
         }
         try {
-            Route route = computeRoute(theStartId, theEndId);
-            if (myLastRoute != null && myLastRoute.isSaved() && !routeChanged(myLastRoute, route)) {
-                route = route.withId(myLastRoute.getId());     // New Route has the same path as the Last Route so it keeps the same ID
+            final Route best = computeRoute(theStartId, theEndId);
+            final List<List<Road>> options = myPlanner.findAlternativeRoutes(
+                    findIntersection(theStartId), findIntersection(theEndId), ROUTE_OPTIONS);
+            if (options.isEmpty()) {
+                options.add(best.getPath());
             }
-            myLastRoute = route;
+            // An automatic re-plan keeps the route the user switched to, if
+            // there is still one at that position.
+            final boolean sameEnds = theStartId.equals(myLastStartId)
+                    && theEndId.equals(myLastEndId);
+            myRouteIndex = theAutomatic && sameEnds && myRouteIndex < options.size()
+                    ? myRouteIndex : 0;
+            myRouteOptions = options;
             myLastStartId = theStartId;
             myLastEndId = theEndId;
-            myView.showRoute(route.getPath());
-            myView.showSafetyReport(checkSafety(route.getPath()));
+            showRouteOption();
         } catch (final RuntimeException ex) {
             final String message = ex instanceof IllegalArgumentException
                     ? ex.getMessage() : "Route planning failed: " + ex.getMessage();
             myLastRoute = null;
+            myRouteOptions = new ArrayList<>();
+            myRouteIndex = 0;
             myView.clearRoute();
+            myView.showRouteOptions(0, 0);
             if (theAutomatic) {
                 myView.logError(message);
             } else {
                 myView.showError(message);
             }
         }
+    }
+
+    /**
+     * Handles the "Switch Route" button: shows the next route between the
+     * same start and end, going back to the first after the last. Does
+     * nothing if there is only one route.
+     *
+     * @throws IllegalStateException if no view has been set
+     */
+    public void switchRoute() {
+        if (myView == null) {
+            throw new IllegalStateException("setView must be called before switchRoute");
+        }
+        if (myRouteOptions.size() < 2) {
+            return;
+        }
+        myRouteIndex = (myRouteIndex + 1) % myRouteOptions.size();
+        showRouteOption();
+    }
+
+    /**
+     * Returns how many routes the user can switch between.
+     *
+     * @return the number of routes, or 0 if no route is planned
+     */
+    public int getRouteOptionCount() {
+        return myRouteOptions.size();
+    }
+
+    /**
+     * Returns which route option is being shown.
+     *
+     * @return the index of the shown route, starting at 0
+     */
+    public int getRouteOptionIndex() {
+        return myRouteIndex;
+    }
+
+    /**
+     * Makes the route at myRouteIndex the last route and shows it with its
+     * safety report.
+     */
+    private void showRouteOption() {
+        Route route = new Route(myLastStartId, myLastEndId, myRouteOptions.get(myRouteIndex));
+        if (myLastRoute != null && myLastRoute.isSaved() && !routeChanged(myLastRoute, route)) {
+            route = route.withId(myLastRoute.getId());     // New Route has the same path as the Last Route so it keeps the same ID
+        }
+        myLastRoute = route;
+        myView.showRoute(route.getPath());
+        myView.showSafetyReport(checkSafety(route.getPath()));
+        myView.showRouteOptions(myRouteIndex, myRouteOptions.size());
     }
 
     /**
@@ -831,6 +901,8 @@ public class PlannerController {
         myLastRoute = run.getRoute();
         myLastStartId = myLastRoute.getStart();
         myLastEndId = myLastRoute.getEnd();
+        myRouteOptions = new ArrayList<>(List.of(myLastRoute.getPath()));
+        myRouteIndex = 0;
         myLastSimulationRun = run;
         return run;
     }
@@ -856,6 +928,7 @@ public class PlannerController {
                     + " -> " + run.getRoute().getEnd() + ", weather " + run.getWeather() + ").");
             myView.showRoute(path);
             myView.showSafetyReport(checkSafety(path));
+            myView.showRouteOptions(0, 1);
         } catch (final SQLException | IllegalArgumentException ex) {
             myView.showError("Could not load run #" + theSimId + ": " + ex.getMessage());
         }
@@ -1280,6 +1353,8 @@ public class PlannerController {
         for (final Hazard hazard : mySafetyChecker.findHazards(theRoute)) {
             if (hazard.getType() == Hazard.HazardType.SNOW) {
                 warnings.add("Snowy weather: slower speeds and less traction");
+            } else if (hazard.getType() == Hazard.HazardType.RAIN) {
+                warnings.add("Rainy weather: wet roads and lower visibility");
             }
         }
 

@@ -34,7 +34,9 @@ public class Hazard {
         /** A road on the route has heavy traffic. */
         HEAVY_TRAFFIC(10),
         /** It is snowing. */
-        SNOW(20);
+        SNOW(20),
+        /** It is raining. */
+        RAIN(10);
 
         /** The points this hazard type takes off a route's safety rating. */
         private final int myPenalty;

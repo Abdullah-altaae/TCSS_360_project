@@ -653,6 +653,10 @@ public final class OsmMapLoader {
 
         /** The drivable ways. */
         private final List<OsmWay> myWays = new ArrayList<>();
+
+        /** Creates an empty OsmData with no bounds, nodes or ways. */
+        private OsmData() {
+        }
     }
 
     /** One OSM way: its node IDs in order and its tags. */
@@ -662,6 +666,10 @@ public final class OsmMapLoader {
 
         /** The tags, such as highway, name, oneway and maxspeed. */
         private final Map<String, String> myTags = new HashMap<>();
+
+        /** Creates a way with no nodes and no tags. */
+        private OsmWay() {
+        }
     }
 
     /**

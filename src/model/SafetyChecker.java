@@ -195,6 +195,9 @@ public class SafetyChecker {
         if (myEnvironmentSimulator.getWeather()
                 == EnvironmentSimulator.WeatherCondition.SNOWY) {
             hazards.add(new Hazard(Hazard.HazardType.SNOW));
+        } else if (myEnvironmentSimulator.getWeather()
+                == EnvironmentSimulator.WeatherCondition.RAINY) {
+            hazards.add(new Hazard(Hazard.HazardType.RAIN));
         }
         for (Road road : theRoute) {
             double intensity = myEnvironmentSimulator.getTrafficIntensity(road);

@@ -31,17 +31,32 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class OsmMapLoaderTest {
 
+    /** Tolerance for comparing doubles. */
     private static final double DELTA = 0.0001;
 
+    /** South edge of the test map bounds. */
     private static final double MIN_LAT = 47.600;
+    /** West edge of the test map bounds. */
     private static final double MIN_LON = -122.340;
+    /** North edge of the test map bounds. */
     private static final double MAX_LAT = 47.620;
+    /** East edge of the test map bounds. */
     private static final double MAX_LON = -122.320;
 
+    /** A temporary folder for map files, made fresh for each test. */
     @TempDir
     Path myTempDir;
 
-    /** Wraps elements in an osm element with the standard bounds. */
+    /** Creates the test class. */
+    OsmMapLoaderTest() {
+    }
+
+    /**
+     * Wraps elements in an osm element with the standard bounds.
+     *
+     * @param theElements the node and way elements
+     * @return the whole OSM XML document
+     */
     private static String osm(final String... theElements) {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<osm version=\"0.6\">\n"
                 + "<bounds minlat=\"" + MIN_LAT + "\" minlon=\"" + MIN_LON
@@ -49,7 +64,14 @@ class OsmMapLoaderTest {
                 + String.join("\n", theElements) + "\n</osm>";
     }
 
-    /** A node element. */
+    /**
+     * A node element.
+     *
+     * @param theId the node ID
+     * @param theLat the node's latitude
+     * @param theLon the node's longitude
+     * @return the node element as XML
+     */
     private static String node(final long theId, final double theLat, final double theLon) {
         return "<node id=\"" + theId + "\" lat=\"" + theLat + "\" lon=\"" + theLon + "\"/>";
     }
@@ -60,6 +82,7 @@ class OsmMapLoaderTest {
      * @param theId the way ID
      * @param theNodes the node IDs, in order
      * @param theTags key, value, key, value, ...
+     * @return the way element as XML
      */
     private static String way(final long theId, final long[] theNodes, final String... theTags) {
         final StringBuilder sb = new StringBuilder("<way id=\"" + theId + "\">");
@@ -73,18 +96,43 @@ class OsmMapLoaderTest {
         return sb.append("</way>").toString();
     }
 
+    /**
+     * Collects node IDs into an array, for passing to way.
+     *
+     * @param theIds the node IDs
+     * @return the node IDs as an array
+     */
     private static long[] nodes(final long... theIds) {
         return theIds;
     }
 
+    /**
+     * Loads a map from XML text at the default zoom.
+     *
+     * @param theXml the OSM XML
+     * @return the loaded map
+     * @throws IOException if the XML is not a usable map
+     */
     private static MapGraph load(final String theXml) throws IOException {
         return OsmMapLoader.load(stream(theXml), OsmMapLoader.DEFAULT_ZOOM);
     }
 
+    /**
+     * Turns XML text into a stream.
+     *
+     * @param theXml the OSM XML
+     * @return a stream of the text in UTF-8
+     */
     private static InputStream stream(final String theXml) {
         return new ByteArrayInputStream(theXml.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Returns the IDs of a map's intersections, in map order.
+     *
+     * @param theGraph the map
+     * @return the intersection IDs
+     */
     private static List<String> intersectionIds(final MapGraph theGraph) {
         final List<String> ids = new ArrayList<>();
         for (final Intersection intersection : theGraph.getIntersections()) {
@@ -93,6 +141,12 @@ class OsmMapLoaderTest {
         return ids;
     }
 
+    /**
+     * Returns a map's roads as a list.
+     *
+     * @param theGraph the map
+     * @return the roads
+     */
     private static List<Road> roads(final MapGraph theGraph) {
         final List<Road> list = new ArrayList<>();
         for (final Road road : theGraph.getRoads()) {
@@ -101,6 +155,14 @@ class OsmMapLoaderTest {
         return list;
     }
 
+    /**
+     * Returns the first road that starts at an intersection.
+     *
+     * @param theGraph the map
+     * @param theStart the start intersection ID
+     * @return the first road starting at theStart
+     * @throws AssertionError if no road starts there
+     */
     private static Road roadFrom(final MapGraph theGraph, final String theStart) {
         for (final Road road : theGraph.getRoads()) {
             if (road.getStart().equals(theStart)) {
@@ -110,12 +172,25 @@ class OsmMapLoaderTest {
         throw new AssertionError("no road starts at " + theStart);
     }
 
+    /**
+     * Returns the distance between two points, in miles.
+     *
+     * @param theLat1 the first point's latitude
+     * @param theLon1 the first point's longitude
+     * @param theLat2 the second point's latitude
+     * @param theLon2 the second point's longitude
+     * @return the distance in miles
+     */
     private static double miles(final double theLat1, final double theLon1,
                                 final double theLat2, final double theLon2) {
         return GeoProjection.distanceMiles(theLat1, theLon1, theLat2, theLon2);
     }
 
-    /** One two-way residential street, Main Street, through nodes 1, 2 and 3. */
+    /**
+     * One two-way residential street, Main Street, through nodes 1, 2 and 3.
+     *
+     * @return the map as OSM XML
+     */
     private static String mainStreet() {
         return osm(
                 node(1, 47.610, -122.335),
@@ -124,7 +199,11 @@ class OsmMapLoaderTest {
                 way(100, nodes(1, 2, 3), "highway", "residential", "name", "Main Street"));
     }
 
-    /** Main Street (1-2-3) crossed by Pike Street (4-2-5) at node 2. */
+    /**
+     * Main Street (1-2-3) crossed by Pike Street (4-2-5) at node 2.
+     *
+     * @return the map as OSM XML
+     */
     private static String crossingStreets() {
         return osm(
                 node(1, 47.610, -122.335),
@@ -136,23 +215,27 @@ class OsmMapLoaderTest {
                 way(101, nodes(4, 2, 5), "highway", "residential", "name", "Pike Street"));
     }
 
+    /** Tests that loading from a null path is rejected. */
     @Test
     void testNullPath() {
         assertThrows(NullPointerException.class, () -> OsmMapLoader.load((Path) null));
     }
 
+    /** Tests that loading from a null stream is rejected. */
     @Test
     void testNullInput() {
         assertThrows(NullPointerException.class,
                 () -> OsmMapLoader.load((InputStream) null, 17));
     }
 
+    /** Tests that loading a file that does not exist throws an IOException. */
     @Test
     void testMissingFile() {
         assertThrows(IOException.class,
                 () -> OsmMapLoader.load(myTempDir.resolve("missing.osm")));
     }
 
+    /** Tests that a file with no bounds element is rejected. */
     @Test
     void testNoBounds() {
         final String xml = "<osm>" + node(1, 47.61, -122.335) + node(2, 47.61, -122.334)
@@ -161,12 +244,14 @@ class OsmMapLoaderTest {
         assertTrue(ex.getMessage().contains("bounds"));
     }
 
+    /** Tests that a map with no roads is rejected. */
     @Test
     void testEmptyMap() {
         final IOException ex = assertThrows(IOException.class, () -> load(osm()));
         assertTrue(ex.getMessage().contains("no drivable roads"));
     }
 
+    /** Tests that a map with only footpaths is rejected. */
     @Test
     void testOnlyFootpaths() {
         final String xml = osm(
@@ -176,16 +261,19 @@ class OsmMapLoaderTest {
         assertThrows(IOException.class, () -> load(xml));
     }
 
+    /** Tests that input that is not XML is rejected. */
     @Test
     void testNotXml() {
         assertThrows(IOException.class, () -> load("this is not xml"));
     }
 
+    /** Tests that XML that is cut off is rejected. */
     @Test
     void testUnclosedXml() {
         assertThrows(IOException.class, () -> load("<osm><bounds minlat=\"1\""));
     }
 
+    /** Tests that a latitude that is not a number is rejected. */
     @Test
     void testBadNumber() {
         final String xml = osm(
@@ -195,6 +283,7 @@ class OsmMapLoaderTest {
         assertThrows(IOException.class, () -> load(xml));
     }
 
+    /** Tests that a node with no latitude is rejected. */
     @Test
     void testMissingLatitude() {
         final String xml = osm(
@@ -204,6 +293,7 @@ class OsmMapLoaderTest {
         assertThrows(IOException.class, () -> load(xml));
     }
 
+    /** Tests that a zoom below 0 or above 22 is rejected. */
     @Test
     void testZoomOutOfRange() {
         assertThrows(IllegalArgumentException.class,
@@ -212,6 +302,11 @@ class OsmMapLoaderTest {
                 () -> OsmMapLoader.load(stream(mainStreet()), -1));
     }
 
+    /**
+     * Tests that load does not close the stream it was given.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testStreamIsNotClosed() throws IOException {
         final boolean[] closed = {false};
@@ -227,6 +322,11 @@ class OsmMapLoaderTest {
         assertFalse(closed[0]);
     }
 
+    /**
+     * Tests loading a map from a file.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testLoadFromFile() throws IOException {
         final Path file = myTempDir.resolve("map.osm");
@@ -236,6 +336,11 @@ class OsmMapLoaderTest {
         assertEquals(2, roads(graph).size());
     }
 
+    /**
+     * Tests that a two-way street becomes one road in each direction.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testTwoWayStreetMakesTwoRoads() throws IOException {
         final MapGraph graph = load(mainStreet());
@@ -246,12 +351,22 @@ class OsmMapLoaderTest {
         assertEquals("Main Street", backward.getEnd());
     }
 
+    /**
+     * Tests that a node in the middle of a street is not made an intersection.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testMiddleNodeIsNotAnIntersection() throws IOException {
         final MapGraph graph = load(mainStreet());
         assertEquals(2, intersectionIds(graph).size());
     }
 
+    /**
+     * Tests that a road's distance follows every node along the street.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testRoadDistanceFollowsTheStreet() throws IOException {
         final MapGraph graph = load(mainStreet());
@@ -262,6 +377,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that road IDs are unique and start at zero.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testRoadIdsAreUniqueAndStartAtZero() throws IOException {
         final MapGraph graph = load(crossingStreets());
@@ -272,6 +392,11 @@ class OsmMapLoaderTest {
         assertTrue(ids.contains(0));
     }
 
+    /**
+     * Tests that loaded roads and intersections start unblocked with no traffic.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testRoadsAreNotBlocked() throws IOException {
         final MapGraph graph = load(crossingStreets());
@@ -284,6 +409,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that a road's shape has a projected point for every node.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testShapeHasEveryNode() throws IOException {
         final MapGraph graph = load(mainStreet());
@@ -299,6 +429,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that the backward road's shape is the forward shape reversed.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testBackwardShapeIsReversed() throws IOException {
         final MapGraph graph = load(mainStreet());
@@ -310,6 +445,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that one zoom level higher doubles the shape's size.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testShapeUsesZoom() throws IOException {
         final Road at17 = roadFrom(OsmMapLoader.load(stream(mainStreet()), 17), "Main Street");
@@ -319,6 +459,11 @@ class OsmMapLoaderTest {
         assertEquals(2 * width17, width18, 1);
     }
 
+    /**
+     * Tests that two crossing streets make five intersections and eight roads.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testCrossingStreets() throws IOException {
         final MapGraph graph = load(crossingStreets());
@@ -327,6 +472,11 @@ class OsmMapLoaderTest {
         assertTrue(intersectionIds(graph).contains("Main Street & Pike Street"));
     }
 
+    /**
+     * Tests that intersections come out in alphabetical order.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testIntersectionsInAlphabeticalOrder() throws IOException {
         final List<String> ids = intersectionIds(load(crossingStreets()));
@@ -335,12 +485,22 @@ class OsmMapLoaderTest {
         assertEquals(sorted, ids);
     }
 
+    /**
+     * Tests that no two intersections share a name.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testIntersectionNamesAreUnique() throws IOException {
         final List<String> ids = intersectionIds(load(crossingStreets()));
         assertEquals(ids.size(), new HashSet<>(ids).size());
     }
 
+    /**
+     * Tests that every road starts and ends at an intersection on the map.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testEveryRoadConnectsKnownIntersections() throws IOException {
         final MapGraph graph = load(crossingStreets());
@@ -351,6 +511,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that there is a route between every pair of intersections.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testRouteExistsBetweenEveryPair() throws IOException {
         final MapGraph graph = load(crossingStreets());
@@ -365,6 +530,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that an intersection is named after its first two streets alphabetically.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testOnlyFirstTwoStreetNamesUsed() throws IOException {
         final String xml = osm(
@@ -380,6 +550,11 @@ class OsmMapLoaderTest {
         assertTrue(intersectionIds(load(xml)).contains("Ash Street & Birch Street"));
     }
 
+    /**
+     * Tests that footways are left out.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testFootwayIgnored() throws IOException {
         final String xml = osm(
@@ -393,6 +568,11 @@ class OsmMapLoaderTest {
         assertFalse(intersectionIds(graph).toString().contains("Trail"));
     }
 
+    /**
+     * Tests that ways with no highway tag are left out.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testWayWithoutHighwayTagIgnored() throws IOException {
         final String xml = osm(
@@ -404,6 +584,11 @@ class OsmMapLoaderTest {
         assertEquals(2, roads(load(xml)).size());
     }
 
+    /**
+     * Tests that private and closed roads are left out.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testPrivateAndClosedRoadsIgnored() throws IOException {
         final String xml = osm(
@@ -419,6 +604,11 @@ class OsmMapLoaderTest {
         assertEquals(2, intersectionIds(graph).size());
     }
 
+    /**
+     * Tests that reversible lanes are left out.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testReversibleLaneIgnored() throws IOException {
         final String xml = osm(
@@ -430,6 +620,11 @@ class OsmMapLoaderTest {
         assertEquals(2, roads(load(xml)).size());
     }
 
+    /**
+     * Tests that a way with only one node is left out.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testWayWithOneNodeIgnored() throws IOException {
         final String xml = osm(
@@ -440,6 +635,11 @@ class OsmMapLoaderTest {
         assertEquals(2, roads(load(xml)).size());
     }
 
+    /**
+     * Tests that tags on nodes do not change the roads.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testTagsOnNodesIgnored() throws IOException {
         final String xml = osm(
@@ -452,6 +652,11 @@ class OsmMapLoaderTest {
         assertEquals(25.0, roads(graph).get(0).getSpeedLimit(), DELTA);
     }
 
+    /**
+     * Tests that nodes outside the bounds are dropped from the road.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testNodesOutsideBoundsDropped() throws IOException {
         final String xml = osm(
@@ -466,6 +671,11 @@ class OsmMapLoaderTest {
         assertEquals(2, roads(graph).get(0).getShape().size());
     }
 
+    /**
+     * Tests that a way is cut where it refers to a node that is not defined.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testMissingNodeSplitsWay() throws IOException {
         // Node 9 is never defined, so the way is cut there.
@@ -476,6 +686,11 @@ class OsmMapLoaderTest {
         assertEquals(2, roads(load(xml)).size());
     }
 
+    /**
+     * Tests that a one-way street with no way back is dropped.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testOneWayDeadEndDropped() throws IOException {
         // A one-way spur from node 2 to node 9 can never get back, so it is dropped.
@@ -496,6 +711,7 @@ class OsmMapLoaderTest {
         }
     }
 
+    /** Tests that a map with a single one-way street has no usable roads. */
     @Test
     void testSingleOneWayStreetHasNoRoads() {
         final String xml = osm(
@@ -505,6 +721,11 @@ class OsmMapLoaderTest {
         assertThrows(IOException.class, () -> load(xml));
     }
 
+    /**
+     * Tests that a pair of opposite one-way roads keeps each road's direction.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testOneWayPairKeepsDirection() throws IOException {
         // Two one-way motorways in opposite directions, named by their ref tag.
@@ -523,6 +744,7 @@ class OsmMapLoaderTest {
         assertEquals(60.0, north.getSpeedLimit(), DELTA);
     }
 
+    /** Tests that a motorway is one-way even with no oneway tag. */
     @Test
     void testMotorwayIsOneWayWithoutTag() {
         final String xml = osm(
@@ -532,6 +754,11 @@ class OsmMapLoaderTest {
         assertThrows(IOException.class, () -> load(xml));
     }
 
+    /**
+     * Tests that a loop of one-way streets keeps its full length.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testOneWayLoop() throws IOException {
         final String xml = osm(
@@ -557,6 +784,11 @@ class OsmMapLoaderTest {
         assertEquals(loop, total, DELTA);
     }
 
+    /**
+     * Tests that only the largest connected group of roads is kept.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testLargestGroupKept() throws IOException {
         final String xml = osm(
@@ -577,6 +809,11 @@ class OsmMapLoaderTest {
         }
     }
 
+    /**
+     * Tests that two ways meeting at a node with no other street join into one road.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testPassThroughNodeJoinsWays() throws IOException {
         final String xml = osm(
@@ -598,6 +835,11 @@ class OsmMapLoaderTest {
         assertEquals(expected, road.getDistance(), DELTA);
     }
 
+    /**
+     * Tests that a two-way way and a one-way way are not joined.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testTwoWayAndOneWayNotJoined() throws IOException {
         final String xml = osm(
@@ -614,7 +856,14 @@ class OsmMapLoaderTest {
                 roads(graph).get(0).getDistance(), DELTA);
     }
 
-    /** One two-node way with the given tags. */
+    /**
+     * Loads a map of one two-node way with the given tags and returns its
+     * first road.
+     *
+     * @param theTags key, value, key, value, ...
+     * @return the first road of the loaded map
+     * @throws IOException if the map cannot be loaded
+     */
     private static Road singleRoad(final String... theTags) throws IOException {
         final String xml = osm(
                 node(1, 47.610, -122.335),
@@ -623,6 +872,11 @@ class OsmMapLoaderTest {
         return roads(load(xml)).get(0);
     }
 
+    /**
+     * Tests the default speed limit for each kind of road.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testDefaultSpeeds() throws IOException {
         assertEquals(25.0, singleRoad("highway", "residential").getSpeedLimit(), DELTA);
@@ -631,6 +885,11 @@ class OsmMapLoaderTest {
         assertEquals(15.0, singleRoad("highway", "living_street").getSpeedLimit(), DELTA);
     }
 
+    /**
+     * Tests that a maxspeed in mph is read, ignoring spaces and case.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testMaxspeedMph() throws IOException {
         assertEquals(35.0, singleRoad("highway", "residential", "maxspeed", "35 mph")
@@ -639,12 +898,22 @@ class OsmMapLoaderTest {
                 .getSpeedLimit(), DELTA);
     }
 
+    /**
+     * Tests that a maxspeed with no unit is read as km/h.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testMaxspeedKmh() throws IOException {
         assertEquals(50 * 0.621371, singleRoad("highway", "residential", "maxspeed", "50")
                 .getSpeedLimit(), DELTA);
     }
 
+    /**
+     * Tests that a bad maxspeed uses the default speed limit.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testBadMaxspeedUsesDefault() throws IOException {
         assertEquals(25.0, singleRoad("highway", "residential", "maxspeed", "fast")
@@ -655,6 +924,11 @@ class OsmMapLoaderTest {
                 .getSpeedLimit(), DELTA);
     }
 
+    /**
+     * Tests that spaces around a street name are removed.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testNameIsTrimmed() throws IOException {
         final String xml = osm(
@@ -664,6 +938,11 @@ class OsmMapLoaderTest {
         assertEquals(List.of("Main Street", "Main Street (2)"), intersectionIds(load(xml)));
     }
 
+    /**
+     * Tests that the ref tag names a road that has no name.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testRefUsedWhenNoName() throws IOException {
         final String xml = osm(
@@ -673,6 +952,11 @@ class OsmMapLoaderTest {
         assertEquals(List.of("SR 99", "SR 99 (2)"), intersectionIds(load(xml)));
     }
 
+    /**
+     * Tests that the ref tag is used when the name is blank.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testBlankNameUsesRef() throws IOException {
         final String xml = osm(
@@ -682,6 +966,11 @@ class OsmMapLoaderTest {
         assertEquals(List.of("SR 99", "SR 99 (2)"), intersectionIds(load(xml)));
     }
 
+    /**
+     * Tests that the road kind names a road with no name or ref.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testKindUsedWhenNoNameOrRef() throws IOException {
         final String xml = osm(
@@ -692,6 +981,11 @@ class OsmMapLoaderTest {
                 intersectionIds(load(xml)));
     }
 
+    /**
+     * Tests that intersection positions come from the projection.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testIntersectionPositionsUseProjection() throws IOException {
         final MapGraph graph = load(mainStreet());
@@ -703,6 +997,11 @@ class OsmMapLoaderTest {
         assertEquals(Math.round(projection.toY(47.610)), first.getY());
     }
 
+    /**
+     * Tests that every intersection is connected to its roads.
+     *
+     * @throws IOException if the test map cannot be loaded
+     */
     @Test
     void testIntersectionsConnectedToTheirRoads() throws IOException {
         final MapGraph graph = load(crossingStreets());

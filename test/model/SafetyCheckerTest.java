@@ -268,6 +268,30 @@ public class SafetyCheckerTest {
     }
 
     /**
+     * Tests that rainy weather is a hazard even with no traffic, and that it
+     * lowers the safety rating by the RAIN penalty.
+     */
+    @Test void testFindHazardsRain() {
+        List<Road> route = new ArrayList<>();
+        route.add(myRoad);
+        int clearRating = mySafetyChecker.calculateSafetyRating(route);
+
+        mySimulator.setWeather(EnvironmentSimulator.WeatherCondition.RAINY);
+        List<Hazard> hazards = mySafetyChecker.findHazards(route);
+
+        boolean rainHazard = false;
+
+        for (Hazard hazard : hazards) {
+            if (hazard.getType() == Hazard.HazardType.RAIN) {
+                rainHazard = true;
+            }
+        }
+        assertTrue(rainHazard);
+        assertEquals(clearRating - Hazard.HazardType.RAIN.getPenalty(),
+                mySafetyChecker.calculateSafetyRating(route));
+    }
+
+    /**
      * Tests that rainy weather and traffic intensity of at least 0.5 are
      * considered a hazard and are added to the hazard list.
      */

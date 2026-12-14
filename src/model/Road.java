@@ -2,6 +2,7 @@ package model;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
 /**
  * A one-way road on the map. Each road goes from a start intersection to an end
  * intersection and is an edge in the MapGraph.
