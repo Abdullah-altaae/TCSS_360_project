@@ -5,7 +5,8 @@ import java.util.*;
 /**
  * Simulates environmental conditions that may affect route planning,
  * including weather, traffic, and road obstacles. Manages environmental
- * conditions and calculates the adjusted travel time.
+ * conditions, applies weather-related speed adjustments, and calculates
+ * adjusted travel times based on simulated road conditions.
  *
  * @author Allia Hussain
  * @version 28 Nov 2026

@@ -4,7 +4,8 @@ import java.util.Objects;
 
 /**
  * A condition set on the map during a simulation run: a blocked
- * intersection, a blocked road, or a traffic delay on a road.
+ * intersection, a blocked road, a traffic delay on a road, or an
+ * obstacle on a road.
  * RouteConditions are saved to the database with their simulation run.
  *
  * @author Felix Kiama
@@ -31,10 +32,19 @@ public class RouteCondition {
         /** A road is blocked. */
         BLOCKED_ROAD("Road"),
         /** A road has a traffic delay. */
-        TRAFFIC_DELAY("Road");
+        TRAFFIC_DELAY("Road"),
+        /** A road has an accident on it. */
+        OBSTACLE_ACCIDENT("Road", RoadObstacle.ObstacleType.ACCIDENT),
+        /** A road has debris on it. */
+        OBSTACLE_DEBRIS("Road", RoadObstacle.ObstacleType.DEBRIS),
+        /** A road has construction on it. */
+        OBSTACLE_CONSTRUCTION("Road", RoadObstacle.ObstacleType.CONSTRUCTION);
 
         /** The kind of map object this condition type applies to. */
         private final String myLocationType;
+
+        /** The kind of obstacle this condition type stands for, or null if it is not an obstacle. */
+        private final RoadObstacle.ObstacleType myObstacleType;
 
         /**
          * Creates a condition type for the given kind of map object.
@@ -42,7 +52,45 @@ public class RouteCondition {
          * @param theLocationType "Road" or "Intersection"
          */
         ConditionType(final String theLocationType) {
+            this(theLocationType, null);
+        }
+
+        /**
+         * Creates a condition type for a kind of road obstacle.
+         *
+         * @param theLocationType "Road" or "Intersection"
+         * @param theObstacleType the kind of obstacle, or null if it is not an obstacle
+         */
+        ConditionType(final String theLocationType, final RoadObstacle.ObstacleType theObstacleType) {
             myLocationType = theLocationType;
+            myObstacleType = theObstacleType;
+        }
+
+        /**
+         * Returns the kind of obstacle this condition type stands for.
+         *
+         * @return the obstacle type, or null if this is not an obstacle
+         */
+        public RoadObstacle.ObstacleType getObstacleType() {
+            return myObstacleType;
+        }
+
+        /**
+         * Returns the condition type for a kind of road obstacle.
+         *
+         * @param theObstacleType the kind of obstacle
+         * @return the matching condition type
+         * @throws NullPointerException if theObstacleType is null
+         * @throws IllegalArgumentException if no condition type matches theObstacleType
+         */
+        public static ConditionType forObstacle(final RoadObstacle.ObstacleType theObstacleType) {
+            Objects.requireNonNull(theObstacleType, "obstacle type must not be null");
+            for (final ConditionType type : values()) {
+                if (type.myObstacleType == theObstacleType) {
+                    return type;
+                }
+            }
+            throw new IllegalArgumentException("No condition type for " + theObstacleType);
         }
 
         /**

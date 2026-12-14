@@ -1131,6 +1131,42 @@ class PlannerControllerTest {
         assertEquals(0.75, mySimulator.getTrafficIntensity(controller.findRoad(0)), 1e-9);
     }
 
+    /** Loading a run brings back its road obstacles, which can then be removed. */
+    @Test
+    void testLoadRunRestoresObstacle() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.addRoadObstacle(3, RoadObstacle.ObstacleType.CONSTRUCTION);
+        controller.saveRoute(controller.computeRoute("A", "C").getPath());
+        final int runId = controller.getLastSimulationRun().getId();
+        controller.resetConditions();
+        assertFalse(controller.findRoad(3).isBlocked());
+
+        controller.loadRun(runId);
+
+        assertTrue(controller.findRoad(3).isBlocked());
+        controller.removeRoadObstacle(3, RoadObstacle.ObstacleType.CONSTRUCTION);
+        assertFalse(controller.findRoad(3).isBlocked());
+    }
+
+    /** Saving again after loading a run with an obstacle saves nothing new. */
+    @Test
+    void testSaveAfterLoadingObstacleRunSavesNothingNew() throws IOException, SQLException {
+        final PlannerController controller = databaseController();
+        controller.addRoadObstacle(3, RoadObstacle.ObstacleType.ACCIDENT);
+        final List<Road> route = controller.computeRoute("A", "C").getPath();
+        controller.saveRoute(route);
+        final int runId = controller.getLastSimulationRun().getId();
+        controller.resetConditions();
+        controller.loadRun(runId);
+
+        controller.saveRoute(route);
+
+        assertEquals(runId, controller.getLastSimulationRun().getId());
+        assertEquals(1.0, queryNumber("SELECT COUNT(*) FROM simulation_runs"), 1e-9);
+        assertEquals("OBSTACLE_ACCIDENT",
+                queryText("SELECT condition_type FROM route_conditions"));
+    }
+
     /** Loading a run clears conditions that were not part of it. */
     @Test
     void testLoadRunClearsOtherConditions() throws IOException, SQLException {

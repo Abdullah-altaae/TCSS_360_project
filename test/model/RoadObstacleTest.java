@@ -5,6 +5,12 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for the RoadObstacle class.
+ *
+ * @author Allia Hussain
+ * @version 4 December 2026
+ */
 public class RoadObstacleTest {
     private Road myRoad;
     private RoadObstacle myObstacle;
