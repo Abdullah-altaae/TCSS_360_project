@@ -16,7 +16,6 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.io.File;
@@ -56,7 +55,7 @@ import model.*;
  * </p>
  *
  * @author Anjana Virani
- * @version 11 December 2026
+ * @version Final
  */
 public class PlannerDashboard extends JFrame {
 

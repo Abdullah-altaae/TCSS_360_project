@@ -12,7 +12,8 @@ and a Swing dashboard draws the map and highlights the planned route.
 WHO OWNS WHICH CLASSES (from the @author tags)
 - Abdullah Altaae: Road, RoutePlanner, RoadTest, RoutePlannerTest
 - Allia Hussain: EnvironmentSimulator, SafetyChecker, SafetyRating
-- Anjana Virani: CarPlannerApp, PlannerDashboard
+- Anjana Virani: CarPlannerApp, PlannerController, PlannerDashboard,
+  SimulationPanel, PlannerControllerTest
 - Felix Kiama: RouteDatabase, RouteCondition, Hazard, SimulationRun,
   Route, MapGraph, Intersection, RouteSummary, RunSummary
 
