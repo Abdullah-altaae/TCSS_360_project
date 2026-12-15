@@ -17,6 +17,41 @@ WHO OWNS WHICH CLASSES (from the @author tags)
 - Felix Kiama: RouteDatabase, RouteCondition, Hazard, SimulationRun,
   Route, MapGraph, Intersection, RouteSummary, RunSummary
 
+## How to Run and Test
+
+### Running the application
+Run the application from your IDE by starting **CarPlannerApp**. Choose a **Start** location and a **Destination** at the top of the screen, then click **Plan Route**.
+
+### Adding simulated conditions
+- **Weather:** choose a weather condition from the drop-down menu under **Weather**. Clear is the default.
+- **Block or unblock an intersection:** use the **Intersection** section under Weather. Select an intersection and click **Block**. To unblock it, select the blocked intersection and click **Unblock**.
+- **Add a road obstacle:** select a road from the **Road** drop-down menu, choose an obstacle type, and click **Add Obstacle**. To remove it, select the road and click **Remove Obstacle**.
+- **Traffic delay:** select a road, set the traffic delay in minutes, and click **Set**. To lower the delay, set a smaller value and click **Set** again.
+- **Reset:** click **Reset All Conditions** to put the simulator back to its default state.
+
+### Testing Switch Route
+Choose a destination and click **Plan Route**. The program shows up to three different routes. Click **Switch Route** to cycle to the next best route. To return to the original best route, keep clicking until "Route 1 of 3" is shown.
+
+### Testing the safest route
+In the route input, set **Start** to **10th Avenue** (first in the list) and **End** to **Western Avenue & Yesler Way** (last in the list), then click **Plan Route**. This is the default route when the program starts. The program chooses the fastest route, and in this case the fastest route is also the safest. Click **Switch Route** to see the safer route shown in green.
+
+### Testing a route that is fastest but not safest
+In the route input, set **Start** to **10th Avenue** (first in the list) and **End** to **10th Avenue South & South King Street** (tenth in the list), then click **Plan Route**.
+
+### Testing zoom and moving the map
+- **Zoom in:** scroll up with the mouse wheel.
+- **Move the map:** hold the right mouse button and drag.
+- **Reset the view:** scroll back down, or click **View > Reset Map View**.
+
+### Testing export
+Plan the route you want with the conditions you want, then click **File > Export Route Plan**. Choose a file name and file type, then click **Save**.
+
+### Testing save and load
+Plan the route you want with the conditions you want, then click **File > Save Route**. The **Safety Log/Report** at the bottom confirms that the route was saved. To open it again, click **File > Load Route**, open the route's folder, select the route, and click **Load**.
+
+### Unstretching the map and hiding the car
+- **Unstretch the map:** click **View** and uncheck **Stretch Map to Fill Window**.
+- **Hide the animated car:** click **View** and uncheck **Drive Car Along Route**, or press **Ctrl+D**.
 
 Allia hussain
 
