@@ -10,7 +10,7 @@ and a Swing dashboard draws the map and highlights the planned route.
 
 
 WHO OWNS WHICH CLASSES (from the @author tags)
-- Abdullah Altaae: Road, RoutePlanner, RoadTest, RoutePlannerTest
+- Abdullah Altaae: Road, RoutePlanner, GeoProjection,OsmMapLoader, RoadTest, RoutePlannerTest
 - Allia Hussain: EnvironmentSimulator, SafetyChecker, SafetyRating
 - Anjana Virani: CarPlannerApp, PlannerController, PlannerDashboard,
   SimulationPanel, PlannerControllerTest
@@ -288,14 +288,25 @@ ISSUES I HAD
 
 Week 1
 Abdullah Altaae
+1 Road
+- Added the road's drawn shape (list of points) so roads show in their real curved shapes on the map
+- Added setters for traffic delay and blocked state so the simulator can change a road while the program runs
+- Added hasDelay() to check if a road has traffic on it
+- Cleaned up the constructors and the toString() output
+
+2 RoutePlanner
+- Connected RoutePlanner to EnvironmentSimulator so travel times use the current weather and traffic
+- Alternative routes: leaves out one road of the best route at a time and lists the routes fastest first
+- getNormalTime() and getSimulatedTime() to compare a route's travel time with and without conditions
+- Added checks so an empty or invalid route throws an error instead of crashing
+- 
 Issues I Had
-i found it difficult to see what direction that i needed to go. wasn't sure if i shou[...]
-worked on the unit code or not, i did what i needed to fullfil 10 hours of work.
-there was some changes that needed to be done as we worked compared to the UML versio[...]
-if changes were not made.
+1. i found it difficult to see what direction that i needed to go.
+   worked on the unit code or not, i did what i needed to fullfil 10 hours of work.
+2. there was some changes that needed to be done as we worked compared to the UML
+   if changes were not made, it wouldn't have run
 
 Week 2
-Abdullah Altaae 
 what i worked on 
 1 road 
 - One-way road between two intersections with distance (miles), speed limit (mph), traffic delay (hours) and a blocked flag
@@ -321,9 +332,7 @@ ISSUES I HAD
 i had trouble getting the API working i did most of the time looking at the API and trying to understand how it works
 i worked on GeoProject but didnt create any test, will still need to be worked on next week to finish.
 
-
-
-Abdullah Altaae
+week 3
 what i worked on
 
 1. road
@@ -344,6 +353,32 @@ ISSUES I HAD
 i was mostly looking into how this should be done, i spent a good amount of time, reading and
 watching how this is going to work. i have an understanding of where thing should be in the future. but i
 still need time to do the work required.
+
+week 4
+what i worked on
+1 road
+- One-way road between two intersections with distance (miles), speed limit (mph), traffic delay (hours) and a blocked flag
+- Input validation for IDs, endpoints, distance, speed and traffic delay
+- Travel time at the speed limit or at a given (weather-adjusted) speed, including traffic delay
+- `equals()` / `hashCode()` based on road ID, so roads work correctly as map keys and in lists
+  2 RoutePlanner
+- Finds the quickest route between two intersections using Dijkstra's algorithm, weighted by travel time
+- Skips blocked roads and blocked intersections
+- Reads roads from the map on every call, so newly added roads, traffic and blockages are always used
+- added Weather-aware routing
+- added Alternative routes
+- Route comparison
+  3 GeoProjection
+- Converts latitude/longitude to x/y map coordinates using Web Mercator, the projection OpenStreetMap tiles use
+- set (0, 0) is the top left corner of the map area
+- `distanceMiles()` computes the distance between two coordinates (haversine formula)
+  4 OpenStreetMap research
+- Researched the OSM data format (nodes, ways, tags), the Overpass API and tile usage rules
+- Exported a downtown Seattle map (`.osm`) to use as the real-world map
+
+ISSUES I HAD
+i had trouble getting the API working i did most of the time looking at the API and trying to understand how it works
+i worked on GeoProject but didnt create any test, will still need to be worked on next week to finish.
 
 Week 5/Iteration 5
 Abdullah Altaae
